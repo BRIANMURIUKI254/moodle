@@ -3271,5 +3271,41 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026112402, 'local', 'btiportal');
     }
 
+    if ($oldversion < 2026112403) {
+        \local_btiportal\plugin_build_helper::refresh_git_sha();
+        upgrade_plugin_savepoint(true, 2026112403, 'local', 'btiportal');
+    }
+
+    if ($oldversion < 2026112404) {
+        external_update_descriptions('local_btiportal');
+        $fns = [
+            'local_btiportal_list_course_unit_curriculum_placements',
+            'local_btiportal_assign_course_unit_to_curriculum',
+            'local_btiportal_remove_course_unit_curriculum_placement',
+        ];
+        foreach (['bti_portal_api', 'btiportal_local'] as $shortname) {
+            $service = $DB->get_record('external_services', ['shortname' => $shortname], '*', IGNORE_MISSING);
+            if (!$service) {
+                continue;
+            }
+            foreach ($fns as $fn) {
+                if (!$DB->record_exists('external_functions', ['name' => $fn])) {
+                    continue;
+                }
+                if (!$DB->record_exists('external_services_functions', [
+                    'externalserviceid' => $service->id,
+                    'functionname' => $fn,
+                ])) {
+                    $DB->insert_record('external_services_functions', (object)[
+                        'externalserviceid' => $service->id,
+                        'functionname' => $fn,
+                    ]);
+                }
+            }
+        }
+        \local_btiportal\plugin_build_helper::refresh_git_sha();
+        upgrade_plugin_savepoint(true, 2026112404, 'local', 'btiportal');
+    }
+
     return true;
 }

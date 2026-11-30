@@ -21,6 +21,184 @@ class curriculum_unit_helper {
     /**
      * @return list<array>
      */
+    /**
+     * Curricula that include this course unit (junction table).
+     *
+     * @return list<array>
+     */
+    public static function list_placements_for_unit(int $courseunitid): array {
+        global $DB;
+
+        if ($courseunitid <= 0 || !$DB->record_exists('local_btiportal_course_unit', ['id' => $courseunitid])) {
+            return [];
+        }
+        $unit = $DB->get_record('local_btiportal_course_unit', ['id' => $courseunitid]);
+        if (!$unit) {
+            return [];
+        }
+        $homecurriculumid = (int)$unit->curriculumid;
+
+        if (!self::table_exists()) {
+            if ($homecurriculumid <= 0) {
+                return [];
+            }
+            $curriculum = $DB->get_record('local_btiportal_curriculum', ['id' => $homecurriculumid], '*', IGNORE_MISSING);
+            if (!$curriculum) {
+                return [];
+            }
+            return [[
+                'assignmentid' => 0,
+                'courseunitid' => $courseunitid,
+                'curriculumid' => $homecurriculumid,
+                'curriculumcode' => (string)$curriculum->code,
+                'curriculumname' => (string)$curriculum->name,
+                'programmeid' => (int)$curriculum->programmeid,
+                'yearofstudy' => max(1, (int)$unit->yearofstudy),
+                'semestersequence' => max(1, (int)$unit->semestersequence),
+                'unittype' => (string)($unit->unittype ?: 'core'),
+                'isrequired' => (int)$unit->isrequired,
+                'ishome' => 1,
+            ]];
+        }
+
+        $rows = $DB->get_records(self::TABLE, ['courseunitid' => $courseunitid], 'curriculumid ASC, yearofstudy ASC, semestersequence ASC');
+        $out = [];
+        foreach ($rows as $row) {
+            $placement = self::format_placement($row, $homecurriculumid);
+            if ($placement) {
+                $out[] = $placement;
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * @return array{ok:bool,record?:array,errors?:list}
+     */
+    public static function add_unit_to_curriculum(
+        int $courseunitid,
+        int $curriculumid,
+        int $yearofstudy,
+        int $semestersequence,
+        int $userid,
+        string $unittype = '',
+        int $isrequired = -1
+    ): array {
+        global $DB;
+
+        if ($courseunitid <= 0 || !$DB->record_exists('local_btiportal_course_unit', ['id' => $courseunitid])) {
+            return ['ok' => false, 'errors' => [['field' => 'courseunitid', 'message' => 'Course unit not found']]];
+        }
+        $curriculum = $DB->get_record('local_btiportal_curriculum', ['id' => $curriculumid]);
+        if (!$curriculum) {
+            return ['ok' => false, 'errors' => [['field' => 'curriculumid', 'message' => 'Curriculum not found']]];
+        }
+        if (!self::table_exists()) {
+            return ['ok' => false, 'errors' => [['field' => '', 'message' => 'Curriculum unit assignment table is missing']]];
+        }
+        if ($yearofstudy <= 0 || $semestersequence <= 0) {
+            return ['ok' => false, 'errors' => [['field' => 'yearofstudy', 'message' => 'Year and semester are required']]];
+        }
+        if ($DB->record_exists(self::TABLE, ['curriculumid' => $curriculumid, 'courseunitid' => $courseunitid])) {
+            return ['ok' => false, 'errors' => [[
+                'field' => 'curriculumid',
+                'message' => 'This unit is already assigned to that curriculum',
+            ]]];
+        }
+
+        $unit = $DB->get_record('local_btiportal_course_unit', ['id' => $courseunitid], '*', MUST_EXIST);
+        $type = $unittype !== '' ? strtolower(trim($unittype)) : (string)($unit->unittype ?: 'core');
+        if (!in_array($type, academic_constants::UNIT_TYPES, true)) {
+            $type = 'core';
+        }
+        $required = $isrequired >= 0 ? ($isrequired ? 1 : 0) : (int)$unit->isrequired;
+
+        curriculum_structure_helper::ensure_year_and_semester($curriculumid, $yearofstudy, $semestersequence, $userid);
+
+        $sort = ((int)$DB->get_field_sql(
+            'SELECT MAX(sortorder) FROM {' . self::TABLE . '} WHERE curriculumid = ?',
+            [$curriculumid]
+        )) + 1;
+        $now = time();
+        $id = $DB->insert_record(self::TABLE, (object)[
+            'curriculumid' => $curriculumid,
+            'courseunitid' => $courseunitid,
+            'yearofstudy' => $yearofstudy,
+            'semestersequence' => $semestersequence,
+            'sortorder' => max(1, $sort),
+            'unittype' => $type,
+            'isrequired' => $required,
+            'timecreated' => $now,
+            'timemodified' => $now,
+        ]);
+
+        self::sync_unmapped_unit($courseunitid, $userid);
+        student_enrolment_reconcile_helper::enrol_students_for_curriculum($curriculumid);
+
+        $row = $DB->get_record(self::TABLE, ['id' => $id], '*', MUST_EXIST);
+        return [
+            'ok' => true,
+            'record' => self::format_placement($row, (int)$unit->curriculumid),
+        ];
+    }
+
+    /**
+     * @return array{ok:bool,removed?:bool,errors?:list}
+     */
+    public static function remove_placement(int $assignmentid, int $courseunitid, int $userid): array {
+        global $DB;
+
+        if (!self::table_exists() || $assignmentid <= 0) {
+            return ['ok' => false, 'errors' => [['field' => 'assignmentid', 'message' => 'Invalid assignment']]];
+        }
+        $row = $DB->get_record(self::TABLE, ['id' => $assignmentid]);
+        if (!$row || (int)$row->courseunitid !== $courseunitid) {
+            return ['ok' => false, 'errors' => [['field' => 'assignmentid', 'message' => 'Assignment not found for this unit']]];
+        }
+        $curriculumid = (int)$row->curriculumid;
+        $DB->delete_records(self::TABLE, ['id' => $assignmentid]);
+        student_enrolment_reconcile_helper::enrol_students_for_curriculum($curriculumid);
+        return ['ok' => true, 'removed' => true];
+    }
+
+    public static function placement_structure_keys(): array {
+        return [
+            'assignmentid' => new \core_external\external_value(PARAM_INT, 'Junction row id'),
+            'courseunitid' => new \core_external\external_value(PARAM_INT, 'Course unit id'),
+            'curriculumid' => new \core_external\external_value(PARAM_INT, 'Curriculum id'),
+            'curriculumcode' => new \core_external\external_value(PARAM_TEXT, 'Curriculum code'),
+            'curriculumname' => new \core_external\external_value(PARAM_TEXT, 'Curriculum name'),
+            'programmeid' => new \core_external\external_value(PARAM_INT, 'Programme id'),
+            'yearofstudy' => new \core_external\external_value(PARAM_INT, 'Year of study'),
+            'semestersequence' => new \core_external\external_value(PARAM_INT, 'Semester sequence'),
+            'unittype' => new \core_external\external_value(PARAM_ALPHANUMEXT, 'Unit type in this curriculum'),
+            'isrequired' => new \core_external\external_value(PARAM_INT, '1 = required'),
+            'ishome' => new \core_external\external_value(PARAM_INT, '1 = home curriculum on the unit record'),
+        ];
+    }
+
+    private static function format_placement(\stdClass $row, int $homecurriculumid): ?array {
+        global $DB;
+        $curriculum = $DB->get_record('local_btiportal_curriculum', ['id' => (int)$row->curriculumid], '*', IGNORE_MISSING);
+        if (!$curriculum) {
+            return null;
+        }
+        $curriculumid = (int)$row->curriculumid;
+        return [
+            'assignmentid' => (int)$row->id,
+            'courseunitid' => (int)$row->courseunitid,
+            'curriculumid' => $curriculumid,
+            'curriculumcode' => (string)$curriculum->code,
+            'curriculumname' => (string)$curriculum->name,
+            'programmeid' => (int)$curriculum->programmeid,
+            'yearofstudy' => (int)$row->yearofstudy,
+            'semestersequence' => (int)$row->semestersequence,
+            'unittype' => (string)$row->unittype,
+            'isrequired' => (int)$row->isrequired,
+            'ishome' => $homecurriculumid > 0 && $homecurriculumid === $curriculumid ? 1 : 0,
+        ];
+    }
+
     public static function list_assignments(int $curriculumid): array {
         global $DB;
 
