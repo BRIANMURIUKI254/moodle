@@ -22,6 +22,14 @@ class zoom_link_helper {
             return 0;
         }
         $sections = $DB->get_records('course_sections', ['course' => $courseid], 'section ASC', 'id, section');
+        $programmecontainer = self::is_programme_moodle_course($courseid);
+        if ($programmecontainer) {
+            foreach ($sections as $section) {
+                if ((int)$section->section === 0) {
+                    return (int)$section->id;
+                }
+            }
+        }
         foreach ($sections as $section) {
             if ((int)$section->section > 0) {
                 return (int)$section->id;
@@ -33,6 +41,20 @@ class zoom_link_helper {
             }
         }
         return 0;
+    }
+
+    private static function is_programme_moodle_course(int $courseid): bool {
+        if ($courseid <= 1) {
+            return false;
+        }
+        if (class_exists('\local_btiportal\programme_container_helper')) {
+            return !\local_btiportal\programme_container_helper::is_unit_moodle_course($courseid);
+        }
+        return false;
+    }
+
+    private static function fail_zoom(string $message): void {
+        throw new \invalid_parameter_exception($message);
     }
 
     /**
@@ -107,8 +129,14 @@ class zoom_link_helper {
     public static function ensure(int $courseid, int $sectionid, string $displayname = ''): array {
         global $DB, $USER;
 
-        if ($courseid <= 1 || $sectionid <= 0) {
+        if ($courseid <= 1) {
             return self::empty_result();
+        }
+        if ($sectionid <= 0) {
+            $sectionid = self::resolve_section_for_zoom($courseid);
+        }
+        if ($sectionid <= 0) {
+            self::fail_zoom('No Moodle course section found for Zoom. Open the course in Moodle and add a section, or paste a Zoom link manually.');
         }
 
         $existing = self::find($courseid, $sectionid);
@@ -125,20 +153,21 @@ class zoom_link_helper {
             'course' => $courseid,
         ], '*', MUST_EXIST);
 
-        if ((int) $section->section <= 0) {
+        if ((int) $section->section <= 0 && !self::is_programme_moodle_course($courseid)) {
             $hastopicsections = $DB->record_exists_select(
                 'course_sections',
                 'course = :courseid AND section > 0',
                 ['courseid' => $courseid]
             );
             if ($hastopicsections) {
-                throw new \moodle_exception('error', 'error', '', null,
-                    'Cannot create a Zoom meeting in the General section — map a real course unit topic.');
+                self::fail_zoom(
+                    'This Moodle course uses unit topics. Select a course unit, or choose a programme container course for timetable Zoom.'
+                );
             }
         }
 
         if (!$DB->record_exists('modules', ['name' => 'zoom'])) {
-            throw new \moodle_exception('error', 'error', '', null, 'Zoom activity module is not installed');
+            self::fail_zoom('Zoom activity module (mod_zoom) is not installed in Moodle.');
         }
 
         $course = get_course($courseid);
@@ -158,7 +187,9 @@ class zoom_link_helper {
 
         $hostid = zoom_get_meeting_host_user_id(true);
         if (empty($hostid)) {
-            throw new \moodle_exception('zoomerr_usernotfound', 'mod_zoom', '', get_config('zoom', 'zoomurl'));
+            self::fail_zoom(
+                'Zoom host user is not configured in Moodle. Site administration → Plugins → Activity modules → Zoom → set a licensed Zoom user.'
+            );
         }
 
         $data = new \stdClass();
@@ -211,11 +242,20 @@ class zoom_link_helper {
         $data->show_media = array_key_exists('defaultshowmedia', (array) $config)
             ? (int) (bool) $config->defaultshowmedia : 1;
 
-        $cm = add_moduleinfo($data, $course);
+        try {
+            $cm = add_moduleinfo($data, $course);
+        } catch (\Throwable $e) {
+            $hint = trim($e->getMessage());
+            self::fail_zoom(
+                $hint !== ''
+                    ? 'Could not create Zoom in Moodle: ' . $hint
+                    : 'Could not create Zoom in Moodle. Check Zoom API credentials under Site administration → Zoom.'
+            );
+        }
         $cmid = (int) ($cm->coursemodule ?? 0);
         $instanceid = (int) ($cm->instance ?? 0);
         if ($cmid <= 0 || $instanceid <= 0) {
-            throw new \moodle_exception('error', 'error', '', null, 'Failed to create Zoom activity for course unit');
+            self::fail_zoom('Moodle did not create the Zoom activity. Check your Zoom API settings and course permissions.');
         }
 
         $cmrec = $DB->get_record('course_modules', ['id' => $cmid], '*', MUST_EXIST);
@@ -228,8 +268,9 @@ class zoom_link_helper {
 
         $zoom = $DB->get_record('zoom', ['id' => $instanceid], 'id, name, join_url', MUST_EXIST);
         if (empty($zoom->join_url)) {
-            throw new \moodle_exception('error', 'error', '', null,
-                'Zoom meeting was created but no join URL was returned — check Zoom API configuration.');
+            self::fail_zoom(
+                'Zoom meeting was created but no join URL was returned. Check Zoom API keys in Moodle.'
+            );
         }
 
         return [

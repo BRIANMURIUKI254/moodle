@@ -62,7 +62,21 @@ class ensure_zoom_link extends external_api {
         require_capability('local/btizoomapi:ensurezoomlink', $context);
         require_capability('mod/zoom:addinstance', $context);
 
-        return zoom_link_helper::ensure($courseid, $sectionid, $name);
+        try {
+            return zoom_link_helper::ensure($courseid, $sectionid, $name);
+        } catch (\invalid_parameter_exception $e) {
+            throw $e;
+        } catch (\moodle_exception $e) {
+            $msg = trim((string) $e->getMessage());
+            throw new \invalid_parameter_exception(
+                $msg !== '' && $msg !== 'Error occurred' ? $msg : 'Zoom could not be created. Check Zoom configuration in Moodle.'
+            );
+        } catch (\Throwable $e) {
+            $msg = trim($e->getMessage());
+            throw new \invalid_parameter_exception(
+                $msg !== '' ? $msg : 'Unexpected error while creating Zoom.'
+            );
+        }
     }
 
     public static function execute_returns(): external_single_structure {
