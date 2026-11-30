@@ -17,7 +17,12 @@ class ensure_zoom_link extends external_api {
     public static function execute_parameters(): external_function_parameters {
         return new external_function_parameters([
             'courseid' => new external_value(PARAM_INT, 'Moodle course id'),
-            'sectionid' => new external_value(PARAM_INT, 'Moodle course section id (course unit topic)'),
+            'sectionid' => new external_value(
+                PARAM_INT,
+                'Moodle course section id (0 = auto: first topic, or General for programme courses)',
+                VALUE_DEFAULT,
+                0
+            ),
             'name' => new external_value(
                 PARAM_TEXT,
                 'Optional Zoom activity display name (defaults to section / unit name)',
@@ -41,8 +46,14 @@ class ensure_zoom_link extends external_api {
             throw new \moodle_exception('noguest');
         }
 
-        if ($courseid <= 1 || $sectionid <= 0) {
-            throw new \invalid_parameter_exception('courseid and sectionid are required to generate a course-unit Zoom link');
+        if ($courseid <= 1) {
+            throw new \invalid_parameter_exception('courseid is required to generate a Zoom link');
+        }
+        if ($sectionid <= 0) {
+            $sectionid = zoom_link_helper::resolve_section_for_zoom($courseid);
+        }
+        if ($sectionid <= 0) {
+            throw new \invalid_parameter_exception('Could not resolve a Moodle section for this course');
         }
 
         $course = get_course($courseid);

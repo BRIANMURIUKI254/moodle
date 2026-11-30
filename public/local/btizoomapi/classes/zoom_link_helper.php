@@ -14,6 +14,28 @@ require_once($CFG->dirroot . '/mod/zoom/locallib.php');
  */
 class zoom_link_helper {
     /**
+     * Prefer a unit/topic section; fall back to General (section 0) for programme container courses.
+     */
+    public static function resolve_section_for_zoom(int $courseid): int {
+        global $DB;
+        if ($courseid <= 1) {
+            return 0;
+        }
+        $sections = $DB->get_records('course_sections', ['course' => $courseid], 'section ASC', 'id, section');
+        foreach ($sections as $section) {
+            if ((int)$section->section > 0) {
+                return (int)$section->id;
+            }
+        }
+        foreach ($sections as $section) {
+            if ((int)$section->section === 0) {
+                return (int)$section->id;
+            }
+        }
+        return 0;
+    }
+
+    /**
      * @return array{found:bool,joinurl:string,name:string,created?:bool,cmid?:int}
      */
     public static function find(int $courseid, int $sectionid = 0): array {
@@ -104,8 +126,15 @@ class zoom_link_helper {
         ], '*', MUST_EXIST);
 
         if ((int) $section->section <= 0) {
-            throw new \moodle_exception('error', 'error', '', null,
-                'Cannot create a Zoom meeting in the General section — map a real course unit topic.');
+            $hastopicsections = $DB->record_exists_select(
+                'course_sections',
+                'course = :courseid AND section > 0',
+                ['courseid' => $courseid]
+            );
+            if ($hastopicsections) {
+                throw new \moodle_exception('error', 'error', '', null,
+                    'Cannot create a Zoom meeting in the General section — map a real course unit topic.');
+            }
         }
 
         if (!$DB->record_exists('modules', ['name' => 'zoom'])) {

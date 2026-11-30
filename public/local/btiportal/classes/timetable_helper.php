@@ -905,6 +905,11 @@ class timetable_helper {
                 return (int)$section->id;
             }
         }
+        foreach ($sections as $section) {
+            if ((int)$section->section === 0) {
+                return (int)$section->id;
+            }
+        }
         return 0;
     }
 

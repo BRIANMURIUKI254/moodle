@@ -56,5 +56,10 @@ function xmldb_local_btizoomapi_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026081100, 'local', 'btizoomapi');
     }
 
+    if ($oldversion < 2026081101) {
+        external_update_descriptions('local_btizoomapi');
+        upgrade_plugin_savepoint(true, 2026081101, 'local', 'btizoomapi');
+    }
+
     return true;
 }
