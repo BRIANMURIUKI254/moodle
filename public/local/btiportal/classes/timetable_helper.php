@@ -828,6 +828,7 @@ class timetable_helper {
 
         $courseid = (int)$row->moodlecourseid;
         $sectionid = 0;
+        $unit = null;
         if ((int)$row->courseunitid > 0 && $dbman->table_exists('local_btiportal_course_unit')) {
             $unit = $DB->get_record('local_btiportal_course_unit', ['id' => (int)$row->courseunitid], 'id,courseid,sectionid,code,name');
             if ($unit) {
@@ -837,6 +838,10 @@ class timetable_helper {
                 }
                 $sectionid = (int)$unit->sectionid;
             }
+        }
+
+        if ($courseid > 1 && $sectionid <= 0) {
+            $sectionid = self::default_zoom_section_for_course($courseid);
         }
 
         if ($courseid <= 1 || $sectionid <= 0) {
@@ -857,6 +862,11 @@ class timetable_helper {
             $displayname = '';
             if (!empty($unit)) {
                 $displayname = trim((string)$unit->code . ' ' . (string)$unit->name);
+            } else if ($courseid > 1) {
+                $course = $DB->get_record('course', ['id' => $courseid], 'shortname,fullname', IGNORE_MISSING);
+                if ($course) {
+                    $displayname = trim((string)$course->fullname ?: $course->shortname);
+                }
             }
             $zoom = \local_btizoomapi\zoom_link_helper::ensure($courseid, $sectionid, $displayname);
             $joinurl = trim((string)($zoom['joinurl'] ?? ''));
@@ -881,6 +891,21 @@ class timetable_helper {
             $DB->update_record('local_btiportal_timetable', $row);
             debugging('Timetable Zoom attach failed: ' . $e->getMessage(), DEBUG_DEVELOPER);
         }
+    }
+
+    /** First topic section in a Moodle course (for programme-level timetable rows without a unit). */
+    private static function default_zoom_section_for_course(int $courseid): int {
+        global $DB;
+        if ($courseid <= 1) {
+            return 0;
+        }
+        $sections = $DB->get_records('course_sections', ['course' => $courseid], 'section ASC', 'id, section');
+        foreach ($sections as $section) {
+            if ((int)$section->section > 0) {
+                return (int)$section->id;
+            }
+        }
+        return 0;
     }
 
     /**
