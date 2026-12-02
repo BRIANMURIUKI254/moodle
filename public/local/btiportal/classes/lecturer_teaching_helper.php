@@ -387,6 +387,114 @@ class lecturer_teaching_helper {
     }
 
     /**
+     * Active programme container Moodle courses eligible for admin lecturer assignment.
+     * Programme finals use unitid = 0 on the container course — not curriculum unit teaching.
+     * Does not require the lecturer to already hold a Moodle enrolment on the course.
+     *
+     * @return list<array>
+     */
+    public static function list_assignable_programme_moodle_courses(): array {
+        global $DB;
+
+        if (!$DB->get_manager()->table_exists('local_btiportal_programme')) {
+            return [];
+        }
+
+        $programmes = $DB->get_records_select(
+            'local_btiportal_programme',
+            'status = :status',
+            ['status' => 'active'],
+            'name ASC, code ASC',
+            'id,code,name,containercourseid,status'
+        );
+
+        $out = [];
+        $seen = [];
+        foreach ($programmes as $programme) {
+            $course = self::resolve_programme_container_moodle_course($programme);
+            if (!$course) {
+                continue;
+            }
+            $courseid = (int)$course->id;
+            if ($courseid <= 1 || isset($seen[$courseid])) {
+                continue;
+            }
+            if (self::container_course_claimed_by_other_programme((int)$programme->id, $courseid)) {
+                continue;
+            }
+            $seen[$courseid] = true;
+            $out[] = [
+                'courseid' => $courseid,
+                'programmeid' => (int)$programme->id,
+                'programmecode' => (string)$programme->code,
+                'programmename' => (string)$programme->name,
+                'fullname' => (string)$course->fullname,
+                'shortname' => (string)$course->shortname,
+                'visible' => (int)$course->visible,
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Resolve the Moodle programme container for an active programme row.
+     */
+    private static function resolve_programme_container_moodle_course(\stdClass $programme): ?\stdClass {
+        global $DB;
+
+        $containerid = (int)($programme->containercourseid ?? 0);
+        if ($containerid > 1) {
+            $mapped = $DB->get_record(
+                'course',
+                ['id' => $containerid],
+                'id,shortname,fullname,visible',
+                IGNORE_MISSING
+            );
+            if ($mapped) {
+                // Honour explicit admin containercourseid even when shortname differs from programme code.
+                return $mapped;
+            }
+            // Stale explicit mapping — do not substitute a shortname guess.
+            return null;
+        }
+
+        $code = trim((string)$programme->code);
+        if ($code === '') {
+            return null;
+        }
+
+        $course = programme_container_helper::find_course_by_shortname($code);
+        if (!$course) {
+            return null;
+        }
+
+        if (strcasecmp((string)$course->shortname, $code) !== 0) {
+            return null;
+        }
+
+        // Shortname = programme code: allow programme containers that also appear on a course-unit row.
+        return $course;
+    }
+
+    /**
+     * True when another active programme already owns this Moodle course as explicit containercourseid.
+     */
+    private static function container_course_claimed_by_other_programme(int $programmeid, int $courseid): bool {
+        global $DB;
+
+        if ($courseid <= 1 || !$DB->get_manager()->field_exists('local_btiportal_programme', 'containercourseid')) {
+            return false;
+        }
+
+        return $DB->record_exists_select(
+            'local_btiportal_programme',
+            'id <> :pid AND status = :status AND containercourseid = :cid AND containercourseid > 1',
+            ['pid' => $programmeid, 'status' => 'active', 'cid' => $courseid]
+        );
+    }
+
+    /**
      * List visible Moodle programme courses for programmes where the lecturer
      * has at least one active BTI Course Unit teaching assignment.
      *
@@ -871,6 +979,18 @@ class lecturer_teaching_helper {
             'unmapped' => new \core_external\external_value(PARAM_INT, 'unmapped'),
             'failed' => new \core_external\external_value(PARAM_INT, 'failed'),
             'count' => new \core_external\external_value(PARAM_INT, 'count'),
+        ];
+    }
+
+    public static function assignable_programme_moodle_structure_keys(): array {
+        return [
+            'courseid' => new \core_external\external_value(PARAM_INT, 'courseid'),
+            'programmeid' => new \core_external\external_value(PARAM_INT, 'programmeid'),
+            'programmecode' => new \core_external\external_value(PARAM_TEXT, 'programmecode'),
+            'programmename' => new \core_external\external_value(PARAM_TEXT, 'programmename'),
+            'fullname' => new \core_external\external_value(PARAM_TEXT, 'fullname'),
+            'shortname' => new \core_external\external_value(PARAM_TEXT, 'shortname'),
+            'visible' => new \core_external\external_value(PARAM_INT, 'visible'),
         ];
     }
 

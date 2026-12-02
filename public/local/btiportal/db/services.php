@@ -1044,6 +1044,14 @@ $functions = [
         'capabilities'=> 'local/btiportal:viewacademic',
         'ajax'        => true,
     ],
+    'local_btiportal_list_assignable_programme_moodle_courses' => [
+        'classname'   => 'local_btiportal\\external\\list_assignable_programme_moodle_courses',
+        'methodname'  => 'execute',
+        'description' => 'List active programme container Moodle courses for lecturer assignment.',
+        'type'        => 'read',
+        'capabilities'=> 'local/btiportal:manageacademic',
+        'ajax'        => true,
+    ],
     'local_btiportal_assign_lecturer_moodle_course' => [
         'classname'   => 'local_btiportal\\external\\assign_lecturer_moodle_course',
         'methodname'  => 'execute',
@@ -1917,6 +1925,7 @@ $services_disabled = [
             'local_btiportal_remove_lecturer_course_unit',
             'local_btiportal_get_lecturer_workload',
             'local_btiportal_list_lecturer_moodle_courses',
+            'local_btiportal_list_assignable_programme_moodle_courses',
             'local_btiportal_assign_lecturer_moodle_course',
             'local_btiportal_remove_lecturer_moodle_course',
             'local_btiportal_get_curriculum_delivery',
