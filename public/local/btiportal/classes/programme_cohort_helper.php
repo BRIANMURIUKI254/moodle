@@ -119,12 +119,28 @@ class programme_cohort_helper {
         ];
     }
 
-    /** Website JSON intake shape (cohorts[] on programme feed). */
-    public static function format_for_website(array $row, string $currency): array {
+    /**
+     * Website JSON intake shape (cohorts[] on programme feed).
+     *
+     * Emits effective fee amounts (programme defaults when per-intake override is 0), matching checkout.
+     */
+    public static function format_for_website(
+        array $row,
+        string $currency,
+        int $programmeregistrationminor = 0,
+        int $programmeinitialcourseminor = 0,
+        string $programmepaymentarrangement = ''
+    ): array {
         $intakeid = self::intake_id($row);
         $moodleid = (int)($row['moodlecohortid'] ?? 0);
-        $regminor = (int)$row['registrationfeeamount'];
-        $courseminor = (int)$row['initialcoursefeeamount'];
+        $regoverride = (int)$row['registrationfeeamount'];
+        $courseoverride = (int)$row['initialcoursefeeamount'];
+        $regminor = $regoverride > 0 ? $regoverride : max(0, $programmeregistrationminor);
+        $courseminor = $courseoverride > 0 ? $courseoverride : max(0, $programmeinitialcourseminor);
+        $paymentarrangement = trim((string)($row['paymentarrangement'] ?? ''));
+        if ($paymentarrangement === '') {
+            $paymentarrangement = trim($programmepaymentarrangement);
+        }
         $out = [
             'intakeId' => $intakeid,
             'name' => (string)$row['name'],
@@ -135,7 +151,7 @@ class programme_cohort_helper {
             'initialCourseFee' => programme_fees_helper::format_display_amount($courseminor, $currency),
             'registrationFeeMinor' => $regminor,
             'initialCourseFeeMinor' => $courseminor,
-            'paymentArrangement' => trim((string)($row['paymentarrangement'] ?? '')),
+            'paymentArrangement' => $paymentarrangement,
             'deliveryMode' => trim((string)($row['deliverymode'] ?? '')),
         ];
         if ($moodleid > 0) {

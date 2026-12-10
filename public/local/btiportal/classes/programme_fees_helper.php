@@ -150,7 +150,13 @@ class programme_fees_helper {
         $cohorts = programme_cohort_helper::list_for_programme($programmeid, false);
         $cohortpayload = [];
         foreach ($cohorts as $c) {
-            $cohortpayload[] = programme_cohort_helper::format_for_website($c, $currency);
+            $cohortpayload[] = programme_cohort_helper::format_for_website(
+                $c,
+                $currency,
+                (int)$fees['registration'],
+                (int)$fees['initialcourse'],
+                $fees['paymentarrangement']
+            );
         }
         return [
             'id' => $programmeid,
