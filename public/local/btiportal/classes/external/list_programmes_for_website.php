@@ -74,6 +74,9 @@ class list_programmes_for_website extends external_api {
             'registrationFeeMinor' => new external_value(PARAM_INT, 'Registration minor units'),
             'initialCourseFeeMinor' => new external_value(PARAM_INT, 'Initial course minor units'),
             'paymentArrangement' => new external_value(PARAM_TEXT, 'Payment instructions'),
+            'duration' => new external_value(PARAM_FLOAT, 'Nominal programme duration'),
+            'durationunit' => new external_value(PARAM_ALPHANUMEXT, 'Duration unit'),
+            'durationText' => new external_value(PARAM_TEXT, 'Display duration e.g. 4 years'),
             'cohorts' => new external_multiple_structure($cohort, 'Open/closed cohorts'),
         ]);
 

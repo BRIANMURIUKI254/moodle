@@ -59,9 +59,13 @@ class get_admissions_programme_setup extends external_api {
             'name' => new external_value(PARAM_TEXT, 'name'),
             'status' => new external_value(PARAM_TEXT, 'status'),
             'currency' => new external_value(PARAM_ALPHA, 'currency'),
+            'tuitionFeeMinor' => new external_value(PARAM_INT, 'Catalogue tuition minor units'),
             'registrationFeeMinor' => new external_value(PARAM_INT, 'minor'),
             'initialCourseFeeMinor' => new external_value(PARAM_INT, 'minor'),
             'paymentArrangement' => new external_value(PARAM_TEXT, 'text'),
+            'duration' => new external_value(PARAM_FLOAT, 'duration'),
+            'durationunit' => new external_value(PARAM_ALPHANUMEXT, 'durationunit'),
+            'durationText' => new external_value(PARAM_TEXT, 'durationText'),
         ]);
         return new external_single_structure([
             'ok' => new external_value(PARAM_BOOL, 'ok'),

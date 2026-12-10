@@ -106,7 +106,8 @@ class programme_fees_helper {
         int $registrationminor,
         int $initialcourseminor,
         string $paymentarrangement,
-        string $currency = ''
+        string $currency = '',
+        int $tuitionminor = -1
     ): bool {
         global $DB;
         if ($programmeid <= 0 || !$DB->record_exists('local_btiportal_programme', ['id' => $programmeid])) {
@@ -119,6 +120,9 @@ class programme_fees_helper {
         $normalized = self::normalize_currency_code($currency);
         if ($normalized !== '') {
             $row->tuitionfeecurrency = $normalized;
+        }
+        if ($tuitionminor >= 0) {
+            $row->tuitionfeeamount = max(0, $tuitionminor);
         }
         $row->timemodified = time();
         return $DB->update_record('local_btiportal_programme', $row);
@@ -155,8 +159,27 @@ class programme_fees_helper {
 
     /** @return array Website programme fee block */
     public static function format_for_website(int $programmeid, string $code, string $name, string $status): array {
+        global $DB;
         $fees = self::get_programme_fees($programmeid);
         $currency = $fees['currency'];
+        $duration = 0.0;
+        $durationunit = 'years';
+        if ($programmeid > 0) {
+            $prow = $DB->get_record(
+                'local_btiportal_programme',
+                ['id' => $programmeid],
+                'duration, durationunit',
+                IGNORE_MISSING
+            );
+            if ($prow) {
+                $duration = (float)($prow->duration ?? 0);
+                $durationunit = strtolower(trim((string)($prow->durationunit ?? 'years')));
+                if ($durationunit === '') {
+                    $durationunit = 'years';
+                }
+            }
+        }
+        $durationtext = programme_helper::format_duration_text($duration, $durationunit);
         $cohorts = programme_cohort_helper::list_for_programme($programmeid, false);
         $cohortpayload = [];
         foreach ($cohorts as $c) {
@@ -181,6 +204,9 @@ class programme_fees_helper {
             'registrationFeeMinor' => (int)$fees['registration'],
             'initialCourseFeeMinor' => (int)$fees['initialcourse'],
             'paymentArrangement' => $fees['paymentarrangement'],
+            'duration' => $duration,
+            'durationunit' => $durationunit,
+            'durationText' => $durationtext,
             'cohorts' => $cohortpayload,
         ];
     }

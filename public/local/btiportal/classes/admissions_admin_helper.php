@@ -15,8 +15,18 @@ class admissions_admin_helper {
             return ['ok' => false, 'errors' => [['field' => 'programmeid', 'message' => 'Programme not found']]];
         }
 
-        $row = $DB->get_record('local_btiportal_programme', ['id' => $programmeid], 'id,code,name,status', MUST_EXIST);
+        $row = $DB->get_record(
+            'local_btiportal_programme',
+            ['id' => $programmeid],
+            'id,code,name,status,duration,durationunit',
+            MUST_EXIST
+        );
         $fees = programme_fees_helper::get_programme_fees($programmeid);
+        $duration = (float)($row->duration ?? 0);
+        $durationunit = strtolower(trim((string)($row->durationunit ?? 'years')));
+        if ($durationunit === '') {
+            $durationunit = 'years';
+        }
         $intakes = programme_cohort_helper::list_for_programme($programmeid, false);
         $payload = [];
         foreach ($intakes as $in) {
@@ -39,9 +49,13 @@ class admissions_admin_helper {
                 'name' => (string)$row->name,
                 'status' => (string)$row->status,
                 'currency' => $fees['currency'],
+                'tuitionFeeMinor' => (int)$fees['tuition'],
                 'registrationFeeMinor' => (int)$fees['registration'],
                 'initialCourseFeeMinor' => (int)$fees['initialcourse'],
                 'paymentArrangement' => $fees['paymentarrangement'],
+                'duration' => $duration,
+                'durationunit' => $durationunit,
+                'durationText' => programme_helper::format_duration_text($duration, $durationunit),
             ],
             'intakes' => $payload,
             'moodlecohorts' => $cohorts,

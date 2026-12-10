@@ -279,6 +279,27 @@ class programme_helper {
         return $out;
     }
 
+    /** Human label for website catalogue, e.g. "4 years". */
+    public static function format_duration_text(float $duration, string $durationunit): string {
+        if ($duration <= 0) {
+            return '';
+        }
+        $unit = strtolower(trim($durationunit !== '' ? $durationunit : 'years'));
+        $singular = [
+            'years' => 'year',
+            'semesters' => 'semester',
+            'months' => 'month',
+            'weeks' => 'week',
+        ];
+        $iswhole = abs($duration - round($duration)) < 0.001;
+        $displaynum = $iswhole ? (string)(int)round($duration) : rtrim(rtrim(number_format($duration, 1, '.', ''), '0'), '.');
+        $n = (float)$displaynum;
+        if ($n === 1.0 && isset($singular[$unit])) {
+            return '1 ' . $singular[$unit];
+        }
+        return $displaynum . ' ' . $unit;
+    }
+
     public static function format(\stdClass $row): array {
         return [
             'id' => (int)$row->id,
