@@ -431,6 +431,18 @@ class fees_payment_helper {
             return ['ok' => false, 'errors' => [['field' => 'userid', 'message' => 'Reference does not belong to this user']]];
         }
 
+        $feetype = strtolower(trim((string)($attempt->feetype ?? '')));
+        if ($feetype === admissions_payment_helper::FEE_REGISTRATION
+            || $feetype === admissions_payment_helper::FEE_COURSE) {
+            if ($attempt->status === self::STATUS_SUCCESS) {
+                admissions_payment_helper::complete_success($attempt, $reference);
+                return ['ok' => true, 'accepted' => true, 'already' => true];
+            }
+            admissions_payment_helper::complete_success($attempt, $reference);
+            self::mark_attempt($reference, self::STATUS_SUCCESS);
+            return ['ok' => true, 'accepted' => true, 'already' => false];
+        }
+
         if ($attempt->status === self::STATUS_SUCCESS) {
             student_fees_helper::mark_paid_for_payment_attempt(
                 $attempt,
@@ -576,7 +588,7 @@ class fees_payment_helper {
         ];
     }
 
-    private static function attempt_has_semester_fields(): bool {
+    public static function attempt_has_semester_fields(): bool {
         global $DB;
         if (!self::attempts_table_exists()) {
             return false;
@@ -598,6 +610,10 @@ class fees_payment_helper {
             return null;
         }
         return $DB->get_record('local_btiportal_fees_payment_attempt', ['reference' => $reference]) ?: null;
+    }
+
+    public static function mark_attempt_public(string $reference, string $status): void {
+        self::mark_attempt($reference, $status);
     }
 
     private static function mark_attempt(string $reference, string $status): void {

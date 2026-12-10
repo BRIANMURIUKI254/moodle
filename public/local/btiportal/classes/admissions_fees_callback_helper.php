@@ -4,7 +4,7 @@ namespace local_btiportal;
 defined('MOODLE_INTERNAL') || die();
 
 /**
- * Notify Admissions CMS when tuition is marked paid (signed POST callback).
+ * Notify Admissions CMS on fee events (signed POST callback).
  */
 class admissions_fees_callback_helper {
     public static function callback_url(): string {
@@ -13,21 +13,33 @@ class admissions_fees_callback_helper {
             return $url;
         }
         $env = getenv('BTI_ADMISSIONS_FEES_CALLBACK_URL');
-        return $env !== false ? trim($env) : '';
+        if ($env !== false && trim($env) !== '') {
+            return trim($env);
+        }
+        $env2 = getenv('LMS_FEES_CALLBACK_URL');
+        return $env2 !== false ? trim($env2) : '';
     }
 
     public static function callback_secret(): string {
         $secret = trim((string) get_config('local_btiportal', 'admissions_fees_callback_secret'));
         if ($secret === '') {
             $env = getenv('BTI_ADMISSIONS_FEES_CALLBACK_SECRET');
-            if ($env !== false) {
+            if ($env !== false && trim($env) !== '') {
                 $secret = trim($env);
+            }
+        }
+        if ($secret === '') {
+            $env2 = getenv('LMS_FEES_CALLBACK_SECRET');
+            if ($env2 !== false) {
+                $secret = trim($env2);
             }
         }
         return $secret;
     }
 
     /**
+     * Legacy tuition-paid callback (portal semester / set_fees_paid).
+     *
      * @param string $source Moodle fees source: paystack, manual, migration
      */
     public static function notify_fees_paid(int $userid, string $source, string $reference = ''): void {
@@ -43,26 +55,116 @@ class admissions_fees_callback_helper {
             return;
         }
 
-        $admissionreference = trim((string) $user->idnumber);
-        if ($admissionreference === '') {
-            $profile = student_profile_helper::get_by_userid($userid);
-            $admissionreference = trim((string) ($profile['admissionno'] ?? $profile['admission_no'] ?? ''));
-        }
+        $admissionreference = self::resolve_application_reference($userid, $reference);
 
         $cmssource = strtolower(trim($source)) === student_fees_helper::SOURCE_PAYSTACK ? 'paystack' : 'manual';
-        $paidat = gmdate('Y-m-d\TH:i:s.000\Z', time());
 
         $payload = [
+            'feeType' => 'tuition',
+            'reference' => $admissionreference,
             'userid' => $userid,
             'email' => trim((string) $user->email),
             'admissionReference' => $admissionreference,
             'source' => $cmssource,
-            'paidAt' => $paidat,
+            'paidAt' => gmdate('Y-m-d\TH:i:s.000\Z', time()),
         ];
         if (trim($reference) !== '') {
-            $payload['reference'] = trim($reference);
+            $payload['paymentReference'] = trim($reference);
         }
 
+        self::post_json($url, $payload, $userid);
+    }
+
+    public static function notify_admissions_event(
+        string $feetype,
+        string $applicationreference,
+        int $userid,
+        string $source,
+        string $paymentreference
+    ): void {
+        $url = self::callback_url();
+        if ($url === '') {
+            return;
+        }
+
+        $cmssource = strtolower(trim($source)) === student_fees_helper::SOURCE_PAYSTACK ? 'paystack' : 'manual';
+        if (stripos($paymentreference, 'mpesa') !== false) {
+            $cmssource = 'mpesa';
+        }
+
+        global $DB;
+        $email = '';
+        $user = $DB->get_record('user', ['id' => $userid, 'deleted' => 0], 'email', IGNORE_MISSING);
+        if ($user) {
+            $email = trim((string)$user->email);
+        }
+
+        $payload = [
+            'feeType' => $feetype,
+            'reference' => trim($applicationreference),
+            'userid' => $userid,
+            'email' => $email,
+            'paidAt' => gmdate('Y-m-d\TH:i:s.000\Z', time()),
+            'source' => $cmssource,
+            'paymentReference' => trim($paymentreference),
+        ];
+
+        $app = admissions_application_helper::get_by_reference($applicationreference);
+        if ($app && (int)$app->requestedcohortid > 0) {
+            $payload['intakeId'] = (int)$app->requestedcohortid;
+        }
+
+        self::post_json($url, $payload, $userid);
+    }
+
+    /** @param array $cohort programme_cohort_helper formatted row */
+    public static function notify_cohort_assigned(string $applicationreference, int $userid, array $cohort): void {
+        $url = self::callback_url();
+        if ($url === '') {
+            return;
+        }
+
+        $intakeid = programme_cohort_helper::intake_id($cohort);
+        $moodleid = (int)($cohort['moodlecohortid'] ?? 0);
+
+        $payload = [
+            'feeType' => 'cohort_assigned',
+            'reference' => trim($applicationreference),
+            'userid' => $userid,
+            'intakeId' => $intakeid,
+            'intakeName' => (string)($cohort['name'] ?? ''),
+            'intakeStartDate' => !empty($cohort['startdate']) ? gmdate('Y-m-d', (int)$cohort['startdate']) : '',
+            'intakeEndDate' => !empty($cohort['enddate']) ? gmdate('Y-m-d', (int)$cohort['enddate']) : '',
+            'accessReady' => true,
+        ];
+        if ($moodleid > 0) {
+            $payload['moodleCohortId'] = $moodleid;
+        }
+
+        self::post_json($url, $payload, $userid);
+    }
+
+    private static function resolve_application_reference(int $userid, string $paymentreference): string {
+        global $DB;
+        $user = $DB->get_record('user', ['id' => $userid], 'idnumber', IGNORE_MISSING);
+        if ($user && trim((string)$user->idnumber) !== '') {
+            return trim((string)$user->idnumber);
+        }
+        if (admissions_application_helper::table_exists()) {
+            $app = admissions_application_helper::get_for_user($userid);
+            if ($app) {
+                return (string)$app->applicationreference;
+            }
+        }
+        $profile = student_profile_helper::get_by_userid($userid);
+        $fromprofile = trim((string)($profile['admissionno'] ?? $profile['admission_no'] ?? ''));
+        if ($fromprofile !== '') {
+            return $fromprofile;
+        }
+        return trim($paymentreference);
+    }
+
+    private static function post_json(string $url, array $payload, int $userid): void {
         $body = json_encode($payload, JSON_UNESCAPED_SLASHES);
         if ($body === false) {
             debugging('Admissions fees callback: could not encode JSON for user ' . $userid, DEBUG_DEVELOPER);
@@ -98,6 +200,6 @@ class admissions_fees_callback_helper {
                 $delayseconds *= 2;
             }
         }
-        debugging('Admissions fees callback failed for user ' . $userid . ' source ' . $cmssource, DEBUG_DEVELOPER);
+        debugging('Admissions fees callback failed for user ' . $userid, DEBUG_DEVELOPER);
     }
 }

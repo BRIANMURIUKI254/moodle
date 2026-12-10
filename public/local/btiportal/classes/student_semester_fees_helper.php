@@ -465,7 +465,7 @@ class student_semester_fees_helper {
     /**
      * Profile semester may have published fees while list_published_periods only lists other cohorts.
      */
-  private static function ensure_current_period_bill_row(
+    private static function ensure_current_period_bill_row(
         int $userid,
         array $period,
         array &$items,

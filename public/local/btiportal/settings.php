@@ -82,4 +82,20 @@ if ($hassiteconfig && isset($ADMIN) && $ADMIN->fulltree && isset($settings) && $
         get_string('admissions_fees_callback_secret_desc', 'local_btiportal'),
         ''
     ));
+    $settings->add(new admin_setting_configtext(
+        'local_btiportal/admissions_checkout_return_url',
+        get_string('admissions_checkout_return_url', 'local_btiportal'),
+        get_string('admissions_checkout_return_url_desc', 'local_btiportal'),
+        '',
+        PARAM_URL
+    ));
+}
+
+if ($hassiteconfig && isset($ADMIN)) {
+    $ADMIN->add('localplugins', new admin_externalpage(
+        'local_btiportal_admissionsfees',
+        get_string('admissions_fees_admin', 'local_btiportal'),
+        new moodle_url('/local/btiportal/admissions_fees.php'),
+        'local/btiportal:manageacademic'
+    ));
 }

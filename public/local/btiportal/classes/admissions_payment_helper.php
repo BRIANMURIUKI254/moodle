@@ -1,0 +1,284 @@
+<?php
+namespace local_btiportal;
+
+defined('MOODLE_INTERNAL') || die();
+
+/**
+ * Registration + initial course fee checkout for admissions (CMS server token).
+ */
+class admissions_payment_helper {
+    public const FEE_REGISTRATION = 'registration';
+    public const FEE_COURSE = 'course';
+    public const FEE_TUITION = 'tuition';
+
+    public const ATTEMPT_TTL_SECONDS = 86400;
+
+    /**
+     * @return array{ok:bool,reference?:string,authorization_url?:string,access_code?:string,amount?:int,currency?:string,expires_at?:int,errors?:list}
+     */
+    public static function initialize_checkout(
+        int $userid,
+        string $applicationreference,
+        int $programmeid,
+        string $feetype,
+        int $requestedcohortid = 0
+    ): array {
+        global $DB;
+
+        if (!fees_payment_helper::attempts_table_exists()) {
+            return ['ok' => false, 'errors' => [['field' => '', 'message' => 'Payment module not installed']]];
+        }
+        if (!fees_payment_helper::online_payments_available()) {
+            return ['ok' => false, 'errors' => [['field' => '', 'message' => 'Online payment is not configured']]];
+        }
+
+        $feetype = strtolower(trim($feetype));
+        if (!in_array($feetype, [self::FEE_REGISTRATION, self::FEE_COURSE], true)) {
+            return ['ok' => false, 'errors' => [['field' => 'fee_type', 'message' => 'fee_type must be registration or course']]];
+        }
+
+        $ref = trim($applicationreference);
+        if ($ref === '') {
+            return ['ok' => false, 'errors' => [['field' => 'application_reference', 'message' => 'Application reference is required']]];
+        }
+        if ($programmeid <= 0 || !$DB->record_exists('local_btiportal_programme', ['id' => $programmeid])) {
+            return ['ok' => false, 'errors' => [['field' => 'programmeid', 'message' => 'Invalid programme']]];
+        }
+        if (!$DB->record_exists('user', ['id' => $userid, 'deleted' => 0])) {
+            return ['ok' => false, 'errors' => [['field' => 'userid', 'message' => 'User not found']]];
+        }
+
+        $cohortrowid = programme_cohort_helper::resolve_row_id($programmeid, $requestedcohortid);
+        if ($cohortrowid > 0 && !programme_cohort_helper::is_selectable($cohortrowid)) {
+            return ['ok' => false, 'errors' => [['field' => 'requested_intake_id', 'message' => 'Intake is not open for selection']]];
+        }
+
+        admissions_application_helper::upsert_for_user($userid, $ref, $programmeid, $cohortrowid);
+
+        $app = admissions_application_helper::get_by_reference($ref);
+        if ($feetype === self::FEE_REGISTRATION && $app && (int)$app->registrationpaid === 1) {
+            return ['ok' => false, 'errors' => [['field' => '', 'message' => 'Registration fee already paid for this application']]];
+        }
+        if ($feetype === self::FEE_COURSE && $app && (int)$app->coursepaid === 1) {
+            return ['ok' => false, 'errors' => [['field' => '', 'message' => 'Initial course fee already paid for this application']]];
+        }
+        if ($feetype === self::FEE_COURSE && $app && (int)$app->registrationpaid !== 1) {
+            return ['ok' => false, 'errors' => [['field' => '', 'message' => 'Registration fee must be paid before initial course fee']]];
+        }
+
+        $reuse = self::find_reusable_pending_attempt($userid, $ref, $feetype);
+        if ($reuse) {
+            return self::resume_pending_attempt($reuse);
+        }
+
+        $resolved = programme_fees_helper::resolve_fee_amount($programmeid, $feetype, $cohortrowid);
+        if ((int)$resolved['amount'] <= 0) {
+            return ['ok' => false, 'errors' => [['field' => 'amount', 'message' => 'No fee configured for this programme/cohort']]];
+        }
+
+        $user = $DB->get_record('user', ['id' => $userid], '*', MUST_EXIST);
+        $reference = fees_payment_helper::make_reference($userid);
+        $now = time();
+        $expires = $now + self::ATTEMPT_TTL_SECONDS;
+
+        $prepared = fees_fx_helper::prepare_paystack_minor((int)$resolved['amount'], (string)$resolved['currency']);
+        if (empty($prepared['ok'])) {
+            return ['ok' => false, 'errors' => [[
+                'field' => 'currency',
+                'message' => (string)($prepared['message'] ?? 'Could not prepare payment amount'),
+            ]]];
+        }
+
+        $record = (object)[
+            'reference' => $reference,
+            'userid' => $userid,
+            'programmeid' => $programmeid,
+            'amount' => (int)$prepared['amount'],
+            'currency' => (string)$prepared['currency'],
+            'status' => fees_payment_helper::STATUS_PENDING,
+            'paystackref' => '',
+            'timecreated' => $now,
+            'timemodified' => $now,
+        ];
+        if (fees_payment_helper::attempt_has_semester_fields()) {
+            $record->academicyearid = 0;
+            $record->semesterid = 0;
+        }
+        if (self::attempt_has_admissions_fields()) {
+            $record->feetype = $feetype;
+            $record->applicationreference = $ref;
+            $record->cohortid = $cohortrowid;
+            $record->expiretime = $expires;
+        }
+        $DB->insert_record('local_btiportal_fees_payment_attempt', $record);
+
+        $init = paystack_client::initialize_transaction(
+            (string)$user->email,
+            (int)$prepared['amount'],
+            (string)$prepared['currency'],
+            $reference,
+            self::checkout_return_url($reference),
+            [
+                'userid' => $userid,
+                'programmeid' => $programmeid,
+                'fee_type' => $feetype,
+                'application_reference' => $ref,
+                'cohort_row_id' => $cohortrowid,
+            ]
+        );
+
+        if (!$init['ok']) {
+            fees_payment_helper::mark_attempt_public($reference, fees_payment_helper::STATUS_FAILED);
+            return ['ok' => false, 'errors' => [['field' => '', 'message' => $init['message'] ?? 'Paystack initialize failed']]];
+        }
+
+        $data = $init['data'] ?? [];
+        $out = [
+            'ok' => true,
+            'reference' => $reference,
+            'payment_reference' => $reference,
+            'authorization_url' => (string)($data['authorization_url'] ?? ''),
+            'access_code' => (string)($data['access_code'] ?? ''),
+            'amount' => (int)$prepared['amount'],
+            'currency' => (string)$prepared['currency'],
+            'expires_at' => gmdate('c', $expires),
+        ];
+        $public = paystack_client::public_key();
+        if ($public !== '') {
+            $out['paystack_public_key'] = $public;
+        }
+        return $out;
+    }
+
+    public static function checkout_return_url(string $reference): string {
+        $base = trim((string)get_config('local_btiportal', 'admissions_checkout_return_url'));
+        if ($base === '') {
+            $base = trim((string)get_config('local_btiportal', 'portalurl'));
+        }
+        if ($base === '') {
+            $base = 'http://localhost:8080';
+        }
+        $base = rtrim($base, '/');
+        return $base . '/fees?reference=' . rawurlencode($reference);
+    }
+
+    public static function attempt_has_admissions_fields(): bool {
+        global $DB;
+        if (!fees_payment_helper::attempts_table_exists()) {
+            return false;
+        }
+        return $DB->get_manager()->field_exists('local_btiportal_fees_payment_attempt', 'feetype');
+    }
+
+    private static function find_reusable_pending_attempt(int $userid, string $applicationreference, string $feetype): ?\stdClass {
+        global $DB;
+        if (!self::attempt_has_admissions_fields()) {
+            return null;
+        }
+        $now = time();
+        $rows = $DB->get_records_select(
+            'local_btiportal_fees_payment_attempt',
+            "userid = :userid AND applicationreference = :ref AND feetype = :ft AND status = :pending
+                AND (expiretime = 0 OR expiretime > :now)",
+            [
+                'userid' => $userid,
+                'ref' => $applicationreference,
+                'ft' => $feetype,
+                'pending' => fees_payment_helper::STATUS_PENDING,
+                'now' => $now,
+            ],
+            'timemodified DESC',
+            '*',
+            0,
+            1
+        );
+        return $rows ? reset($rows) : null;
+    }
+
+    private static function resume_pending_attempt(\stdClass $attempt): array {
+        global $DB;
+        $user = $DB->get_record('user', ['id' => (int)$attempt->userid], '*', IGNORE_MISSING);
+        if (!$user) {
+            return ['ok' => false, 'errors' => [['field' => 'userid', 'message' => 'User not found']]];
+        }
+        $reference = (string)$attempt->reference;
+        $init = paystack_client::initialize_transaction(
+            (string)$user->email,
+            (int)$attempt->amount,
+            (string)$attempt->currency,
+            $reference,
+            self::checkout_return_url($reference),
+            [
+                'userid' => (int)$attempt->userid,
+                'programmeid' => (int)$attempt->programmeid,
+                'fee_type' => (string)$attempt->feetype,
+                'application_reference' => (string)$attempt->applicationreference,
+            ]
+        );
+        if (!$init['ok']) {
+            return ['ok' => false, 'errors' => [['field' => '', 'message' => $init['message'] ?? 'Could not resume checkout']]];
+        }
+        $data = $init['data'] ?? [];
+        $expires = (int)($attempt->expiretime ?? 0);
+        return [
+            'ok' => true,
+            'reference' => $reference,
+            'payment_reference' => $reference,
+            'authorization_url' => (string)($data['authorization_url'] ?? ''),
+            'access_code' => (string)($data['access_code'] ?? ''),
+            'amount' => (int)$attempt->amount,
+            'currency' => (string)$attempt->currency,
+            'expires_at' => $expires > 0 ? gmdate('c', $expires) : '',
+            'reused' => true,
+        ];
+    }
+
+    /**
+     * Complete admissions payment attempt (registration or course) — idempotent.
+     *
+     * @return array{ok:bool,accepted?:bool,already?:bool,errors?:list}
+     */
+    public static function complete_success(\stdClass $attempt, string $gatewayreference): array {
+        $feetype = strtolower(trim((string)($attempt->feetype ?? '')));
+        $appref = trim((string)($attempt->applicationreference ?? ''));
+        $userid = (int)$attempt->userid;
+        $source = student_fees_helper::SOURCE_PAYSTACK;
+
+        if ($feetype === self::FEE_REGISTRATION) {
+            $mark = admissions_application_helper::mark_registration_paid($appref);
+            if (!empty($mark['newly_paid'])) {
+                admissions_fees_callback_helper::notify_admissions_event(
+                    self::FEE_REGISTRATION,
+                    $appref,
+                    $userid,
+                    $source,
+                    $gatewayreference
+                );
+            }
+            return ['ok' => true, 'accepted' => true, 'already' => empty($mark['newly_paid'])];
+        }
+
+        if ($feetype === self::FEE_COURSE) {
+            $reg = admissions_application_helper::get_by_reference($appref);
+            if (!$reg || (int)$reg->registrationpaid !== 1) {
+                return ['ok' => false, 'errors' => [['field' => '', 'message' => 'Registration fee not recorded']]];
+            }
+
+            $mark = admissions_application_helper::mark_course_paid($appref);
+
+            if (!empty($mark['newly_paid'])) {
+                admissions_fees_callback_helper::notify_admissions_event(
+                    self::FEE_COURSE,
+                    $appref,
+                    $userid,
+                    $source,
+                    $gatewayreference
+                );
+            }
+
+            return ['ok' => true, 'accepted' => true, 'already' => empty($mark['newly_paid'])];
+        }
+
+        return ['ok' => false, 'errors' => [['field' => 'feetype', 'message' => 'Unknown admissions fee type']]];
+    }
+}

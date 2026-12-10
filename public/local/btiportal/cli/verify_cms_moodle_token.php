@@ -31,8 +31,8 @@ $user = $DB->get_record('user', ['id' => $userid]);
 cli_writeln('User: ' . $user->username . ' (id ' . $userid . ')');
 
 $checks = [
-    'local/btiportal:managestudentfees' => 'upsert_student, set_fees_paid',
-    'local/btiportal:viewacademic' => 'list_programmes, list_academic_years, list_semesters',
+    'local/btiportal:managestudentfees' => 'upsert_student, set_fees_paid, initialize_admissions_fee_payment, finalize_admissions_intake',
+    'local/btiportal:viewacademic' => 'list_programmes, list_programmes_for_website, list_academic_years, list_semesters',
 ];
 foreach ($checks as $cap => $label) {
     $ok = has_capability($cap, $ctx, $userid);
@@ -49,6 +49,9 @@ $fns = [
     'local_btiportal_upsert_student',
     'local_btiportal_set_fees_paid',
     'local_btiportal_list_programmes',
+    'local_btiportal_list_programmes_for_website',
+    'local_btiportal_initialize_admissions_fee_payment',
+    'local_btiportal_finalize_admissions_intake',
     'local_btiportal_list_academic_years',
     'local_btiportal_list_semesters',
 ];

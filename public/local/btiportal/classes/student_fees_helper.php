@@ -359,6 +359,13 @@ class student_fees_helper {
     /**
      * @return array{enrolled:int,reused:int,courseid:int}
      */
+    public static function enrol_programme_container_public(int $userid): array {
+        return self::enrol_programme_container($userid);
+    }
+
+    /**
+     * @return array{enrolled:int,reused:int,courseid:int}
+     */
     private static function enrol_programme_container(int $userid): array {
         global $DB;
 

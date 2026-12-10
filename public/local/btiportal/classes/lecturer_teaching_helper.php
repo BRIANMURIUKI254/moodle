@@ -419,9 +419,6 @@ class lecturer_teaching_helper {
             if ($courseid <= 1 || isset($seen[$courseid])) {
                 continue;
             }
-            if (self::container_course_claimed_by_other_programme((int)$programme->id, $courseid)) {
-                continue;
-            }
             $seen[$courseid] = true;
             $out[] = [
                 'courseid' => $courseid,
@@ -452,11 +449,8 @@ class lecturer_teaching_helper {
                 IGNORE_MISSING
             );
             if ($mapped) {
-                // Honour explicit admin containercourseid even when shortname differs from programme code.
                 return $mapped;
             }
-            // Stale explicit mapping — do not substitute a shortname guess.
-            return null;
         }
 
         $code = trim((string)$programme->code);
@@ -473,25 +467,16 @@ class lecturer_teaching_helper {
             return null;
         }
 
-        // Shortname = programme code: allow programme containers that also appear on a course-unit row.
-        return $course;
-    }
-
-    /**
-     * True when another active programme already owns this Moodle course as explicit containercourseid.
-     */
-    private static function container_course_claimed_by_other_programme(int $programmeid, int $courseid): bool {
-        global $DB;
-
-        if ($courseid <= 1 || !$DB->get_manager()->field_exists('local_btiportal_programme', 'containercourseid')) {
-            return false;
+        $courseid = (int)$course->id;
+        // Certificate-style programmes may use the same Moodle course as a catalogue unit row.
+        // Treat shortname = programme code as the programme container unless another container is mapped.
+        if (programme_container_helper::is_unit_moodle_course($courseid)
+            && $containerid > 1
+            && $containerid !== $courseid) {
+            return null;
         }
 
-        return $DB->record_exists_select(
-            'local_btiportal_programme',
-            'id <> :pid AND status = :status AND containercourseid = :cid AND containercourseid > 1',
-            ['pid' => $programmeid, 'status' => 'active', 'cid' => $courseid]
-        );
+        return $course;
     }
 
     /**

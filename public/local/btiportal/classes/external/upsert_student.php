@@ -20,6 +20,19 @@ class upsert_student extends external_api {
             'academic_year' => new external_value(PARAM_INT, 'Institutional academic year id', VALUE_DEFAULT, 0),
             'semester' => new external_value(PARAM_INT, 'Institutional semester id', VALUE_DEFAULT, 0),
             'advisor_userid' => new external_value(PARAM_INT, 'Advisor Moodle user id', VALUE_DEFAULT, 0),
+            'application_reference' => new external_value(PARAM_TEXT, 'BTI application reference', VALUE_DEFAULT, ''),
+            'requested_intake_id' => new external_value(
+                PARAM_INT,
+                'local_btiportal_programme_cohort.id (admissions intake)',
+                VALUE_DEFAULT,
+                0
+            ),
+            'requested_cohort_id' => new external_value(
+                PARAM_INT,
+                'Deprecated alias for requested_intake_id',
+                VALUE_DEFAULT,
+                0
+            ),
         ]);
     }
 
@@ -31,7 +44,10 @@ class upsert_student extends external_api {
         int $year_of_study = 0,
         int $academic_year = 0,
         int $semester = 0,
-        int $advisor_userid = 0
+        int $advisor_userid = 0,
+        string $application_reference = '',
+        int $requested_intake_id = 0,
+        int $requested_cohort_id = 0
     ): array {
         global $USER;
         $context = \context_system::instance();
@@ -47,7 +63,14 @@ class upsert_student extends external_api {
             'academic_year' => $academic_year,
             'semester' => $semester,
             'advisor_userid' => $advisor_userid,
+            'application_reference' => $application_reference,
+            'requested_intake_id' => $requested_intake_id,
+            'requested_cohort_id' => $requested_cohort_id,
         ]);
+
+        $intakeid = (int)$params['requested_intake_id'] > 0
+            ? (int)$params['requested_intake_id']
+            : (int)$params['requested_cohort_id'];
 
         $result = student_portal_upsert_helper::upsert([
             'userid' => $params['userid'],
@@ -58,6 +81,8 @@ class upsert_student extends external_api {
             'academic_year' => $params['academic_year'],
             'semester' => $params['semester'],
             'advisor_userid' => $params['advisor_userid'],
+            'application_reference' => $params['application_reference'],
+            'requested_intake_id' => $intakeid,
         ], (int)$USER->id);
 
         if (!$result['ok']) {

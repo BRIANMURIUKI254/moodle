@@ -3307,10 +3307,112 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026112404, 'local', 'btiportal');
     }
 
-    if ($oldversion < 2026112406) {
+    if ($oldversion < 2026112405) {
+        external_update_descriptions('local_btiportal');
+        foreach (['local_btiportal_list_assignable_programme_moodle_courses'] as $fn) {
+            foreach (['bti_portal_api', 'btiportal_local'] as $shortname) {
+                $service = $DB->get_record('external_services', ['shortname' => $shortname], '*', IGNORE_MISSING);
+                if (!$service) {
+                    continue;
+                }
+                if (!$DB->record_exists('external_functions', ['name' => $fn])) {
+                    continue;
+                }
+                if (!$DB->record_exists('external_services_functions', [
+                    'externalserviceid' => $service->id,
+                    'functionname' => $fn,
+                ])) {
+                    $DB->insert_record('external_services_functions', (object)[
+                        'externalserviceid' => $service->id,
+                        'functionname' => $fn,
+                    ]);
+                }
+            }
+        }
+        \local_btiportal\plugin_build_helper::refresh_git_sha();
+        upgrade_plugin_savepoint(true, 2026112405, 'local', 'btiportal');
+    }
+
+    if ($oldversion < 2026112407) {
+        $dbman = $DB->get_manager();
+
+        $progtable = new xmldb_table('local_btiportal_programme');
+        foreach ([
+            ['registrationfeeamount', XMLDB_TYPE_INTEGER, '10', '0'],
+            ['initialcoursefeeamount', XMLDB_TYPE_INTEGER, '10', '0'],
+        ] as $spec) {
+            $field = new xmldb_field($spec[0], $spec[1], $spec[2], null, XMLDB_NOTNULL, null, $spec[3]);
+            if ($dbman->table_exists($progtable) && !$dbman->field_exists($progtable, $field)) {
+                $dbman->add_field($progtable, $field);
+            }
+        }
+        $textfield = new xmldb_field('paymentarrangement', XMLDB_TYPE_TEXT, null, null, null, null, null);
+        if ($dbman->table_exists($progtable) && !$dbman->field_exists($progtable, $textfield)) {
+            $dbman->add_field($progtable, $textfield);
+        }
+
+        $cohorttable = new xmldb_table('local_btiportal_programme_cohort');
+        if (!$dbman->table_exists($cohorttable)) {
+            $cohorttable->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+            $cohorttable->add_field('programmeid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL);
+            $cohorttable->add_field('moodlecohortid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $cohorttable->add_field('name', XMLDB_TYPE_CHAR, '255', null, XMLDB_NOTNULL, null, '');
+            $cohorttable->add_field('startdate', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $cohorttable->add_field('enddate', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $cohorttable->add_field('status', XMLDB_TYPE_CHAR, '32', null, XMLDB_NOTNULL, null, 'open');
+            $cohorttable->add_field('registrationfeeamount', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $cohorttable->add_field('initialcoursefeeamount', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $cohorttable->add_field('paymentarrangement', XMLDB_TYPE_TEXT, null, null, null, null, null);
+            $cohorttable->add_field('deliverymode', XMLDB_TYPE_CHAR, '64', null, XMLDB_NOTNULL, null, '');
+            $cohorttable->add_field('academicyearid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $cohorttable->add_field('semesterid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $cohorttable->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL);
+            $cohorttable->add_field('timemodified', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL);
+            $cohorttable->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+            $cohorttable->add_index('programme_ix', XMLDB_INDEX_NOTUNIQUE, ['programmeid']);
+            $cohorttable->add_index('moodlecohort_ix', XMLDB_INDEX_NOTUNIQUE, ['moodlecohortid']);
+            $dbman->create_table($cohorttable);
+        }
+
+        $apptable = new xmldb_table('local_btiportal_admissions_application');
+        if (!$dbman->table_exists($apptable)) {
+            $apptable->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+            $apptable->add_field('userid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL);
+            $apptable->add_field('applicationreference', XMLDB_TYPE_CHAR, '128', null, XMLDB_NOTNULL);
+            $apptable->add_field('programmeid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL);
+            $apptable->add_field('requestedcohortid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $apptable->add_field('assignedcohortid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $apptable->add_field('registrationpaid', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0');
+            $apptable->add_field('coursepaid', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0');
+            $apptable->add_field('registrationpaidat', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $apptable->add_field('coursepaidat', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $apptable->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL);
+            $apptable->add_field('timemodified', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL);
+            $apptable->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+            $apptable->add_index('applicationref_uq', XMLDB_INDEX_UNIQUE, ['applicationreference']);
+            $apptable->add_index('userid_ix', XMLDB_INDEX_NOTUNIQUE, ['userid']);
+            $dbman->create_table($apptable);
+        }
+
+        $ptable = new xmldb_table('local_btiportal_fees_payment_attempt');
+        if ($dbman->table_exists($ptable)) {
+            $fields = [
+                new xmldb_field('feetype', XMLDB_TYPE_CHAR, '32', null, XMLDB_NOTNULL, null, ''),
+                new xmldb_field('applicationreference', XMLDB_TYPE_CHAR, '128', null, XMLDB_NOTNULL, null, ''),
+                new xmldb_field('cohortid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0'),
+                new xmldb_field('expiretime', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0'),
+            ];
+            foreach ($fields as $field) {
+                if (!$dbman->field_exists($ptable, $field)) {
+                    $dbman->add_field($ptable, $field);
+                }
+            }
+        }
+
         external_update_descriptions('local_btiportal');
         $fns = [
-            'local_btiportal_list_assignable_programme_moodle_courses',
+            'local_btiportal_list_programmes_for_website',
+            'local_btiportal_initialize_admissions_fee_payment',
         ];
         foreach (['bti_portal_api', 'btiportal_local'] as $shortname) {
             $service = $DB->get_record('external_services', ['shortname' => $shortname], '*', IGNORE_MISSING);
@@ -3332,8 +3434,49 @@ function xmldb_local_btiportal_upgrade($oldversion) {
                 }
             }
         }
+
         \local_btiportal\plugin_build_helper::refresh_git_sha();
-        upgrade_plugin_savepoint(true, 2026112406, 'local', 'btiportal');
+        upgrade_plugin_savepoint(true, 2026112407, 'local', 'btiportal');
+    }
+
+    if ($oldversion < 2026112408) {
+        $dbman = $DB->get_manager();
+        $apptable = new xmldb_table('local_btiportal_admissions_application');
+        $field = new xmldb_field('intakefinalizedat', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        if ($dbman->table_exists($apptable) && !$dbman->field_exists($apptable, $field)) {
+            $dbman->add_field($apptable, $field);
+        }
+
+        external_update_descriptions('local_btiportal');
+        $fns = ['local_btiportal_finalize_admissions_intake'];
+        foreach (['bti_portal_api', 'btiportal_local'] as $shortname) {
+            $service = $DB->get_record('external_services', ['shortname' => $shortname], '*', IGNORE_MISSING);
+            if (!$service) {
+                continue;
+            }
+            foreach ($fns as $fn) {
+                if (!$DB->record_exists('external_functions', ['name' => $fn])) {
+                    continue;
+                }
+                if (!$DB->record_exists('external_services_functions', [
+                    'externalserviceid' => $service->id,
+                    'functionname' => $fn,
+                ])) {
+                    $DB->insert_record('external_services_functions', (object)[
+                        'externalserviceid' => $service->id,
+                        'functionname' => $fn,
+                    ]);
+                }
+            }
+        }
+
+        \local_btiportal\plugin_build_helper::refresh_git_sha();
+        upgrade_plugin_savepoint(true, 2026112408, 'local', 'btiportal');
+    }
+
+    if ($oldversion < 2026112409) {
+        \local_btiportal\plugin_build_helper::refresh_git_sha();
+        upgrade_plugin_savepoint(true, 2026112409, 'local', 'btiportal');
     }
 
     return true;

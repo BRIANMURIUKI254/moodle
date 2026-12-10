@@ -1,0 +1,79 @@
+<?php
+namespace local_btiportal\external;
+
+defined('MOODLE_INTERNAL') || die();
+
+use core_external\external_api;
+use core_external\external_function_parameters;
+use core_external\external_multiple_structure;
+use core_external\external_single_structure;
+use core_external\external_value;
+use local_btiportal\academic_api_response;
+use local_btiportal\academic_auth_helper;
+use local_btiportal\programme_fees_helper;
+use local_btiportal\programme_helper;
+
+/**
+ * Admissions website programme catalogue with Moodle-configured fees and cohorts.
+ */
+class list_programmes_for_website extends external_api {
+    public static function execute_parameters(): external_function_parameters {
+        return new external_function_parameters([
+            'status' => new external_value(PARAM_ALPHANUMEXT, 'Optional status filter', VALUE_DEFAULT, 'active'),
+        ]);
+    }
+
+    public static function execute(string $status = 'active'): array {
+        self::validate_parameters(self::execute_parameters(), ['status' => $status]);
+        academic_auth_helper::require_view_academic();
+
+        $statusfilter = trim($status) !== '' ? trim($status) : 'active';
+        $rows = programme_helper::list($statusfilter, null);
+        $items = [];
+        foreach ($rows as $row) {
+            $items[] = programme_fees_helper::format_for_website(
+                (int)$row['id'],
+                (string)$row['code'],
+                (string)$row['name'],
+                (string)$row['status']
+            );
+        }
+
+        return academic_api_response::for_external(academic_api_response::ok([
+            'items' => $items,
+            'count' => count($items),
+        ]));
+    }
+
+    public static function execute_returns() {
+        $cohort = new external_single_structure([
+            'intakeId' => new external_value(PARAM_INT, 'Admissions intake id (local_btiportal_programme_cohort.id)'),
+            'moodleCohortId' => new external_value(PARAM_INT, 'Linked Moodle cohort id', VALUE_OPTIONAL),
+            'name' => new external_value(PARAM_TEXT, 'Intake label'),
+            'startDate' => new external_value(PARAM_TEXT, 'YYYY-MM-DD'),
+            'endDate' => new external_value(PARAM_TEXT, 'YYYY-MM-DD'),
+            'status' => new external_value(PARAM_TEXT, 'open|closed|...'),
+            'registrationFee' => new external_value(PARAM_TEXT, 'Display amount', VALUE_OPTIONAL),
+            'initialCourseFee' => new external_value(PARAM_TEXT, 'Display amount', VALUE_OPTIONAL),
+            'paymentArrangement' => new external_value(PARAM_TEXT, 'Instructions', VALUE_OPTIONAL),
+            'deliveryMode' => new external_value(PARAM_TEXT, 'Delivery mode', VALUE_OPTIONAL),
+        ]);
+
+        $programme = new external_single_structure([
+            'id' => new external_value(PARAM_INT, 'Programme id'),
+            'code' => new external_value(PARAM_TEXT, 'Programme code'),
+            'name' => new external_value(PARAM_TEXT, 'Programme name'),
+            'status' => new external_value(PARAM_TEXT, 'Status'),
+            'feeAmount' => new external_value(PARAM_TEXT, 'Tuition display'),
+            'registrationFee' => new external_value(PARAM_TEXT, 'Registration fee display'),
+            'initialCourseFee' => new external_value(PARAM_TEXT, 'Initial course fee display'),
+            'paymentArrangement' => new external_value(PARAM_TEXT, 'Payment instructions'),
+            'cohorts' => new external_multiple_structure($cohort, 'Open/closed cohorts'),
+        ]);
+
+        return academic_api_response::returns_structure([
+            'items' => new external_multiple_structure($programme),
+            'count' => new external_value(PARAM_INT, 'count'),
+        ]);
+    }
+}

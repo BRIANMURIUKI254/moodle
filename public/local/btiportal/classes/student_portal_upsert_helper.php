@@ -83,6 +83,16 @@ class student_portal_upsert_helper {
 
         student_fees_helper::ensure_unpaid_row($userid, $actorid);
 
+        $applicationreference = trim((string)($input['application_reference'] ?? ''));
+        $rawintake = (int)($input['requested_intake_id'] ?? 0);
+        if ($rawintake <= 0) {
+            $rawintake = (int)($input['requested_cohort_id'] ?? 0);
+        }
+        $requestedcohort = programme_cohort_helper::resolve_row_id($programmeid, $rawintake);
+        if ($applicationreference !== '') {
+            admissions_application_helper::upsert_for_user($userid, $applicationreference, $programmeid, $requestedcohort);
+        }
+
         return ['ok' => true, 'userid' => $userid, 'record' => $result['record'] ?? null];
     }
 
