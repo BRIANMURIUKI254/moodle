@@ -150,7 +150,7 @@ class admissions_payment_helper {
         return $out;
     }
 
-  /** Paystack `callback_url` after checkout — default website application status page. */
+    /** Paystack return URL after checkout — default website application status page. */
     public static function checkout_return_url(string $reference): string {
         $base = trim((string)get_config('local_btiportal', 'admissions_checkout_return_url'));
         if ($base === '') {

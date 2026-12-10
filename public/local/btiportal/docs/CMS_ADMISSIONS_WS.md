@@ -254,7 +254,7 @@ Only after `finalize_admissions_intake` succeeds.
 ## Admin configuration (Moodle)
 
 1. **Upgrade** plugin to **2026112408+** (`php admin/cli/upgrade.php`).
-2. **UI** — *Site administration → Plugins → Local plugins → Admissions fees and intakes* (`/local/btiportal/admissions_fees.php`): programme fees (major units in the form) and intakes (`intakeId` shown in the list).
+2. **UI** — **BTI LMS portal:** `/admin/admissions` (admins) or Moodle `/local/btiportal/admissions_fees.php`.
 3. **Programme fees** (or DB) — `local_btiportal_programme`: `registrationfeeamount`, `initialcoursefeeamount`, `paymentarrangement` (minor units).
 4. **Intakes** (or DB) — `local_btiportal_programme_cohort`:
    - `programmeid`, `name`, `startdate`/`enddate` (unix), `status=open`
