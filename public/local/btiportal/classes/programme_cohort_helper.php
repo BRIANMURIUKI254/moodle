@@ -123,14 +123,18 @@ class programme_cohort_helper {
     public static function format_for_website(array $row, string $currency): array {
         $intakeid = self::intake_id($row);
         $moodleid = (int)($row['moodlecohortid'] ?? 0);
+        $regminor = (int)$row['registrationfeeamount'];
+        $courseminor = (int)$row['initialcoursefeeamount'];
         $out = [
             'intakeId' => $intakeid,
             'name' => (string)$row['name'],
             'startDate' => self::date_iso((int)$row['startdate']),
             'endDate' => self::date_iso((int)$row['enddate']),
             'status' => (string)$row['status'],
-            'registrationFee' => programme_fees_helper::format_display_amount((int)$row['registrationfeeamount'], $currency),
-            'initialCourseFee' => programme_fees_helper::format_display_amount((int)$row['initialcoursefeeamount'], $currency),
+            'registrationFee' => programme_fees_helper::format_display_amount($regminor, $currency),
+            'initialCourseFee' => programme_fees_helper::format_display_amount($courseminor, $currency),
+            'registrationFeeMinor' => $regminor,
+            'initialCourseFeeMinor' => $courseminor,
             'paymentArrangement' => trim((string)($row['paymentarrangement'] ?? '')),
             'deliveryMode' => trim((string)($row['deliverymode'] ?? '')),
         ];

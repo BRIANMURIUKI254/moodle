@@ -157,9 +157,13 @@ class programme_fees_helper {
             'code' => $code,
             'name' => $name,
             'status' => $status,
+            'currency' => $currency,
             'feeAmount' => self::format_display_amount($fees['tuition'], $currency),
             'registrationFee' => self::format_display_amount($fees['registration'], $currency),
             'initialCourseFee' => self::format_display_amount($fees['initialcourse'], $currency),
+            'tuitionFeeMinor' => (int)$fees['tuition'],
+            'registrationFeeMinor' => (int)$fees['registration'],
+            'initialCourseFeeMinor' => (int)$fees['initialcourse'],
             'paymentArrangement' => $fees['paymentarrangement'],
             'cohorts' => $cohortpayload,
         ];

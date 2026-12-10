@@ -1,5 +1,7 @@
 # Admissions CMS ↔ Moodle contract (`local_btiportal`)
 
+**Exact request/response field names:** [CMS_ADMISSIONS_WS_SCHEMAS.md](./CMS_ADMISSIONS_WS_SCHEMAS.md)
+
 Moodle is **authoritative** for fee amounts, Paystack checkout, and payment verification. Admissions fees are **separate** from enrolled-student **semester tuition** (portal `initialize_fees_payment` / `set_fees_paid`).
 
 ## Identity: application reference

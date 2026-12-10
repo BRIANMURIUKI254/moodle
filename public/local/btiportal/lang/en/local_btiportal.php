@@ -196,7 +196,7 @@ $string['admissions_fees_callback_url_desc'] = 'HTTPS URL for the admissions CMS
 $string['admissions_fees_callback_secret'] = 'Admissions fees callback HMAC secret';
 $string['admissions_fees_callback_secret_desc'] = 'Shared secret for X-BTI-Signature (SHA-256 HMAC of the JSON body). May also use BTI_ADMISSIONS_FEES_CALLBACK_SECRET or LMS_FEES_CALLBACK_SECRET in the environment.';
 $string['admissions_checkout_return_url'] = 'Admissions checkout return URL';
-$string['admissions_checkout_return_url_desc'] = 'Optional base URL after Paystack checkout for registration/course fees. The payment reference is appended as ?reference=…';
+$string['admissions_checkout_return_url_desc'] = 'Paystack return URL after admissions checkout. Moodle appends ?reference=<moodle_payment_ref> (or &reference= if the URL already has a query). Default: https://bti.ac.ke/apply/status';
 $string['admissions_fees_admin'] = 'Admissions fees and intakes';
 $string['admissions_fees_admin_intro'] = 'Configure registration and initial course fees and admissions intakes exposed on the website programme feed (intakeId). Callback URL and Paystack keys are under BTI Portal plugin settings.';
 $string['admissions_fees_plugin_settings'] = 'BTI Portal plugin settings (callbacks, Paystack)';

@@ -86,7 +86,7 @@ if ($hassiteconfig && isset($ADMIN) && $ADMIN->fulltree && isset($settings) && $
         'local_btiportal/admissions_checkout_return_url',
         get_string('admissions_checkout_return_url', 'local_btiportal'),
         get_string('admissions_checkout_return_url_desc', 'local_btiportal'),
-        '',
+        'https://bti.ac.ke/apply/status',
         PARAM_URL
     ));
 }

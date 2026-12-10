@@ -3479,5 +3479,11 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026112409, 'local', 'btiportal');
     }
 
+    if ($oldversion < 2026112410) {
+        external_update_descriptions('local_btiportal');
+        \local_btiportal\plugin_build_helper::refresh_git_sha();
+        upgrade_plugin_savepoint(true, 2026112410, 'local', 'btiportal');
+    }
+
     return true;
 }

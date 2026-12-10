@@ -150,16 +150,15 @@ class admissions_payment_helper {
         return $out;
     }
 
+  /** Paystack `callback_url` after checkout — default website application status page. */
     public static function checkout_return_url(string $reference): string {
         $base = trim((string)get_config('local_btiportal', 'admissions_checkout_return_url'));
         if ($base === '') {
-            $base = trim((string)get_config('local_btiportal', 'portalurl'));
-        }
-        if ($base === '') {
-            $base = 'http://localhost:8080';
+            $base = 'https://bti.ac.ke/apply/status';
         }
         $base = rtrim($base, '/');
-        return $base . '/fees?reference=' . rawurlencode($reference);
+        $separator = (strpos($base, '?') !== false) ? '&' : '?';
+        return $base . $separator . 'reference=' . rawurlencode($reference);
     }
 
     public static function attempt_has_admissions_fields(): bool {
