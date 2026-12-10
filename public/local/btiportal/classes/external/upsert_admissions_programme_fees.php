@@ -16,6 +16,7 @@ class upsert_admissions_programme_fees extends external_api {
             'registration_fee_minor' => new external_value(PARAM_INT, 'Registration fee minor units'),
             'initial_course_fee_minor' => new external_value(PARAM_INT, 'Initial course fee minor units'),
             'payment_arrangement' => new external_value(PARAM_TEXT, 'Instructions', VALUE_DEFAULT, ''),
+            'currency' => new external_value(PARAM_ALPHA, 'ISO 4217 e.g. KES', VALUE_DEFAULT, ''),
         ]);
     }
 
@@ -23,7 +24,8 @@ class upsert_admissions_programme_fees extends external_api {
         int $programmeid,
         int $registration_fee_minor,
         int $initial_course_fee_minor,
-        string $payment_arrangement = ''
+        string $payment_arrangement = '',
+        string $currency = ''
     ): array {
         $context = \context_system::instance();
         self::validate_context($context);
@@ -33,12 +35,14 @@ class upsert_admissions_programme_fees extends external_api {
             'registration_fee_minor' => $registration_fee_minor,
             'initial_course_fee_minor' => $initial_course_fee_minor,
             'payment_arrangement' => $payment_arrangement,
+            'currency' => $currency,
         ]);
         $ok = programme_fees_helper::save_programme_admissions_fees(
             (int)$params['programmeid'],
             max(0, (int)$params['registration_fee_minor']),
             max(0, (int)$params['initial_course_fee_minor']),
-            (string)$params['payment_arrangement']
+            (string)$params['payment_arrangement'],
+            (string)$params['currency']
         );
         if (!$ok) {
             throw new \invalid_parameter_exception('Could not save programme fees');

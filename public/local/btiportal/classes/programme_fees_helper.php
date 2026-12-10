@@ -96,11 +96,17 @@ class programme_fees_helper {
         ];
     }
 
+    public static function normalize_currency_code(string $currency): string {
+        $c = strtoupper(trim($currency));
+        return preg_match('/^[A-Z]{3}$/', $c) ? $c : '';
+    }
+
     public static function save_programme_admissions_fees(
         int $programmeid,
         int $registrationminor,
         int $initialcourseminor,
-        string $paymentarrangement
+        string $paymentarrangement,
+        string $currency = ''
     ): bool {
         global $DB;
         if ($programmeid <= 0 || !$DB->record_exists('local_btiportal_programme', ['id' => $programmeid])) {
@@ -110,6 +116,10 @@ class programme_fees_helper {
         $row->registrationfeeamount = max(0, $registrationminor);
         $row->initialcoursefeeamount = max(0, $initialcourseminor);
         $row->paymentarrangement = trim($paymentarrangement);
+        $normalized = self::normalize_currency_code($currency);
+        if ($normalized !== '') {
+            $row->tuitionfeecurrency = $normalized;
+        }
         $row->timemodified = time();
         return $DB->update_record('local_btiportal_programme', $row);
     }
