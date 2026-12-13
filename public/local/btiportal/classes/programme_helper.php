@@ -279,6 +279,44 @@ class programme_helper {
         return $out;
     }
 
+    /**
+     * Nominal programme length in years (approximate for months/semesters/weeks).
+     */
+    public static function duration_in_years(float $duration, string $durationunit): float {
+        if ($duration <= 0) {
+            return 0.0;
+        }
+        $unit = strtolower(trim($durationunit !== '' ? $durationunit : 'years'));
+        switch ($unit) {
+            case 'years':
+                return (float)$duration;
+            case 'semesters':
+                return (float)$duration / 2.0;
+            case 'months':
+                return (float)$duration / 12.0;
+            case 'weeks':
+                return (float)$duration / 52.0;
+            default:
+                return (float)$duration;
+        }
+    }
+
+    /**
+     * Programmes shorter than one year: semester tuition checkout uses full catalogue tuition once.
+     */
+    public static function requires_full_programme_tuition_upfront(int $programmeid): bool {
+        global $DB;
+        if ($programmeid <= 0) {
+            return false;
+        }
+        $row = $DB->get_record('local_btiportal_programme', ['id' => $programmeid], 'duration, durationunit', IGNORE_MISSING);
+        if (!$row) {
+            return false;
+        }
+        $years = self::duration_in_years((float)($row->duration ?? 0), (string)($row->durationunit ?? 'years'));
+        return $years > 0 && $years < 1.0;
+    }
+
     /** Human label for website catalogue, e.g. "4 years". */
     public static function format_duration_text(float $duration, string $durationunit): string {
         if ($duration <= 0) {

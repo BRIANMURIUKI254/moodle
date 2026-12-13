@@ -86,6 +86,20 @@ class semester_fees_helper {
             return $empty;
         }
 
+        if (programme_helper::requires_full_programme_tuition_upfront($programmeid)) {
+            $catalogue = programme_fees_helper::get_programme_fees($programmeid);
+            $fullminor = (int)$catalogue['tuition'];
+            if ($fullminor > 0 && self::has_published_schedule($programmeid, $academicyearid, $semesterid)) {
+                $schedule = self::get_schedule($programmeid, $academicyearid, $semesterid, true);
+                return [
+                    'amount' => $fullminor,
+                    'currency' => strtoupper((string)$catalogue['currency']),
+                    'due_at' => $schedule ? (int)$schedule->due_at : 0,
+                    'published' => true,
+                ];
+            }
+        }
+
         $schedule = self::get_schedule($programmeid, $academicyearid, $semesterid, true);
         if ($schedule) {
             return [

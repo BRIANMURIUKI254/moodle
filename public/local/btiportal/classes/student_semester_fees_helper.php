@@ -393,9 +393,43 @@ class student_semester_fees_helper {
         if (!self::table_exists()) {
             return false;
         }
+        $period = self::resolve_current_period($userid);
+        if ($period && programme_helper::requires_full_programme_tuition_upfront((int)$period['programmeid'])) {
+            if (self::has_paid_full_programme_tuition($userid, (int)$period['programmeid'])) {
+                return true;
+            }
+        }
         $row = self::get_row($userid, $academicyearid, $semesterid);
         if ($row) {
             return (string)$row->status === self::STATUS_PAID;
+        }
+        return false;
+    }
+
+    /**
+     * Short (&lt;1 year) programmes: one paid semester bill at full catalogue tuition covers the programme.
+     */
+    public static function has_paid_full_programme_tuition(int $userid, int $programmeid): bool {
+        global $DB;
+        if (!self::table_exists() || $userid <= 0 || $programmeid <= 0) {
+            return false;
+        }
+        if (!programme_helper::requires_full_programme_tuition_upfront($programmeid)) {
+            return false;
+        }
+        $fullminor = (int)programme_fees_helper::get_programme_fees($programmeid)['tuition'];
+        if ($fullminor <= 0) {
+            return false;
+        }
+        $rows = $DB->get_records('local_btiportal_student_semester_fees', [
+            'userid' => $userid,
+            'programmeid' => $programmeid,
+            'status' => self::STATUS_PAID,
+        ]);
+        foreach ($rows as $row) {
+            if ((int)$row->amount >= $fullminor) {
+                return true;
+            }
         }
         return false;
     }
@@ -419,6 +453,10 @@ class student_semester_fees_helper {
         $total = 0;
         $currency = semester_fees_helper::DEFAULT_CURRENCY;
 
+        $upfront = programme_helper::requires_full_programme_tuition_upfront((int)$period['programmeid']);
+        $upfrontpaid = $upfront
+            && self::has_paid_full_programme_tuition($userid, (int)$period['programmeid']);
+
         foreach ($periods as $p) {
             $fee = semester_fees_helper::compute_student_total(
                 (int)$period['programmeid'],
@@ -426,11 +464,17 @@ class student_semester_fees_helper {
                 (int)$p['semesterid']
             );
             $row = self::get_row($userid, (int)$p['academicyearid'], (int)$p['semesterid']);
-            $paid = $row && (string)$row->status === self::STATUS_PAID;
+            $paid = ($row && (string)$row->status === self::STATUS_PAID) || $upfrontpaid;
             $dueat = (int)($row->due_at ?? $p['due_at'] ?? $fee['due_at']);
             $amount = (int)($row && $row->amount > 0 ? $row->amount : $fee['amount']);
             $cur = strtoupper((string)($row->currency ?? $fee['currency'] ?? $currency));
             $currency = $cur;
+
+            $iscurrent = (int)$period['academicyearid'] === (int)$p['academicyearid']
+                && (int)$period['semesterid'] === (int)$p['semesterid'];
+            if ($upfront && !$upfrontpaid && !$iscurrent) {
+                $amount = 0;
+            }
 
             $displaystatus = 'Unpaid';
             if ($paid) {
@@ -439,7 +483,7 @@ class student_semester_fees_helper {
                 $displaystatus = 'Overdue';
             }
 
-            if (!$paid) {
+            if (!$paid && $amount > 0) {
                 $total += $amount;
             }
 
@@ -452,8 +496,8 @@ class student_semester_fees_helper {
                 'currency' => $cur,
                 'due_at' => $dueat,
                 'status' => $displaystatus,
-                'is_current' => (int)$period['academicyearid'] === (int)$p['academicyearid']
-                    && (int)$period['semesterid'] === (int)$p['semesterid'],
+                'is_current' => $iscurrent,
+                'full_programme_payment' => $upfront && $iscurrent && !$upfrontpaid,
             ];
         }
 

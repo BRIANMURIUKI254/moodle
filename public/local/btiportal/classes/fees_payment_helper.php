@@ -70,6 +70,12 @@ class fees_payment_helper {
         if (!$period || $academicyearid <= 0 || $semesterid <= 0) {
             return false;
         }
+        $programmeid = (int)$period['programmeid'];
+        if (programme_helper::requires_full_programme_tuition_upfront($programmeid)) {
+            if (student_semester_fees_helper::has_paid_full_programme_tuition($userid, $programmeid)) {
+                return false;
+            }
+        }
         $iscurrent = (int)$period['academicyearid'] === $academicyearid
             && (int)$period['semesterid'] === $semesterid;
         if (self::is_first_time_tuition_payer($userid)) {
