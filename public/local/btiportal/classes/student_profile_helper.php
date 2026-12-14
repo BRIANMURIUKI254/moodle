@@ -132,7 +132,12 @@ class student_profile_helper {
     /**
      * @return list<array>
      */
-    public static function list_by_programme(int $programmeid, ?string $status = null, ?int $curriculumid = null): array {
+    public static function list_by_programme(
+        int $programmeid,
+        ?string $status = null,
+        ?int $curriculumid = null,
+        ?int $programmecohortid = null
+    ): array {
         global $DB;
         $params = ['programmeid' => $programmeid];
         $where = 'programmeid = :programmeid';
@@ -143,6 +148,11 @@ class student_profile_helper {
         if ($curriculumid !== null && $curriculumid > 0) {
             $where .= ' AND curriculumid = :curriculumid';
             $params['curriculumid'] = $curriculumid;
+        }
+        if ($programmecohortid !== null && $programmecohortid > 0
+            && $DB->get_manager()->field_exists('local_btiportal_student_profile', 'programmecohortid')) {
+            $where .= ' AND programmecohortid = :programmecohortid';
+            $params['programmecohortid'] = $programmecohortid;
         }
         $rows = $DB->get_records_select(
             'local_btiportal_student_profile',
@@ -194,6 +204,7 @@ class student_profile_helper {
             'deliverymode' => strtolower(trim((string)$pick('deliverymode', ''))),
             'campus' => trim((string)$pick('campus', '')),
             'intake' => trim((string)$pick('intake', '')),
+            'programmecohortid' => (int)$pick('programmecohortid', 0),
             'scholarship' => trim((string)$pick('scholarship', '')),
             'sponsor' => trim((string)$pick('sponsor', '')),
             'advisoruserid' => (int)$pick('advisoruserid', 0),
@@ -268,6 +279,15 @@ class student_profile_helper {
                 $errors[] = ['field' => 'semesterid', 'message' => 'Semester not found'];
             } else if ($f['academicyearid'] > 0 && (int)$institutional->academicyearid !== $f['academicyearid']) {
                 $errors[] = ['field' => 'semesterid', 'message' => 'Semester belongs to another academic year'];
+            }
+        }
+
+        if ($f['programmecohortid'] > 0) {
+            $cohort = programme_cohort_helper::get($f['programmecohortid']);
+            if (!$cohort) {
+                $errors[] = ['field' => 'programmecohortid', 'message' => 'Admissions intake not found'];
+            } else if ($programme && (int)$cohort['programmeid'] !== (int)$programme->id) {
+                $errors[] = ['field' => 'programmecohortid', 'message' => 'Intake does not belong to this programme'];
             }
         }
 
@@ -367,6 +387,7 @@ class student_profile_helper {
             'deliverymode' => (string)($row->deliverymode ?? ''),
             'campus' => (string)($row->campus ?? ''),
             'intake' => (string)($row->intake ?? ''),
+            'programmecohortid' => (int)($row->programmecohortid ?? 0),
             'scholarship' => (string)($row->scholarship ?? ''),
             'sponsor' => (string)($row->sponsor ?? ''),
             'advisoruserid' => (int)($row->advisoruserid ?? 0),
@@ -430,6 +451,7 @@ class student_profile_helper {
             'deliverymode' => new \core_external\external_value(PARAM_ALPHANUMEXT, 'deliverymode', VALUE_OPTIONAL),
             'campus' => new \core_external\external_value(PARAM_TEXT, 'campus', VALUE_OPTIONAL),
             'intake' => new \core_external\external_value(PARAM_TEXT, 'intake', VALUE_OPTIONAL),
+            'programmecohortid' => new \core_external\external_value(PARAM_INT, 'Admissions intake row id', VALUE_DEFAULT, 0),
             'scholarship' => new \core_external\external_value(PARAM_TEXT, 'scholarship', VALUE_OPTIONAL),
             'sponsor' => new \core_external\external_value(PARAM_TEXT, 'sponsor', VALUE_OPTIONAL),
             'advisoruserid' => new \core_external\external_value(PARAM_INT, 'Academic advisor Moodle user id', VALUE_DEFAULT, 0),

@@ -79,6 +79,9 @@ Semester tuition for continuing students remains the existing portal flow; its c
         "registrationFee": "KES 2,000",
         "initialCourseFee": "KES 15,000",
         "paymentArrangement": "Pay registration first, then initial course fee after admission.",
+        "duration": 4,
+        "durationunit": "years",
+        "durationText": "4 years",
         "cohorts": [
           {
             "intakeId": 7,

@@ -34,17 +34,12 @@ class admissions_enrolment_helper {
 
         $profile = student_profile_helper::get_by_userid($userid);
         if ($profile) {
-            $update = [
+            $update = student_intake_helper::merge_intake_into_placement([
+                'userid' => $userid,
                 'programmeid' => (int)$cohort['programmeid'],
                 'academicyearid' => (int)$cohort['academicyearid'],
                 'semesterid' => (int)$cohort['semesterid'],
-            ];
-            if (trim((string)($cohort['deliverymode'] ?? '')) !== '') {
-                $update['deliverymode'] = strtolower(trim((string)$cohort['deliverymode']));
-            }
-            if (trim((string)($cohort['name'] ?? '')) !== '') {
-                $update['intake'] = trim((string)$cohort['name']);
-            }
+            ], $cohortrowid);
             student_profile_helper::update((int)$profile['id'], $update, 0);
         }
 
@@ -118,6 +113,9 @@ class admissions_enrolment_helper {
             $accesssource,
             'intake:' . $intakeid
         );
+
+        student_course_access_helper::ensure_pathway_enrolments($userid);
+        intake_course_access_helper::sync_for_student($userid);
 
         $finalmark = admissions_application_helper::mark_intake_finalized($ref, $intakeid);
         $newly = !empty($finalmark['newly_finalized']);

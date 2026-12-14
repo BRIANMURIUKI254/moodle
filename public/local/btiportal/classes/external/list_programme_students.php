@@ -18,19 +18,27 @@ class list_programme_students extends external_api {
             'programmeid' => new external_value(PARAM_INT, 'Programme id'),
             'status' => new external_value(PARAM_ALPHANUMEXT, 'Optional status filter', VALUE_DEFAULT, ''),
             'curriculumid' => new external_value(PARAM_INT, 'Optional curriculum filter', VALUE_DEFAULT, 0),
+            'programmecohortid' => new external_value(PARAM_INT, 'Optional admissions intake filter', VALUE_DEFAULT, 0),
         ]);
     }
-    public static function execute(int $programmeid, string $status = '', int $curriculumid = 0): array {
+    public static function execute(
+        int $programmeid,
+        string $status = '',
+        int $curriculumid = 0,
+        int $programmecohortid = 0
+    ): array {
         self::validate_parameters(self::execute_parameters(), [
             'programmeid' => $programmeid,
             'status' => $status,
             'curriculumid' => $curriculumid,
+            'programmecohortid' => $programmecohortid,
         ]);
         academic_auth_helper::require_view_academic();
         $items = student_profile_helper::list_by_programme(
             $programmeid,
             $status !== '' ? $status : null,
-            $curriculumid > 0 ? $curriculumid : null
+            $curriculumid > 0 ? $curriculumid : null,
+            $programmecohortid > 0 ? $programmecohortid : null
         );
         return academic_api_response::for_external(academic_api_response::ok([
             'items' => $items,

@@ -77,6 +77,7 @@ class admissions_admin_helper {
             'registrationFeeMinor' => (int)$row['registrationfeeamount'],
             'initialCourseFeeMinor' => (int)$row['initialcoursefeeamount'],
             'paymentArrangement' => (string)$row['paymentarrangement'],
+            'curriculumId' => (int)($row['curriculumid'] ?? 0),
         ];
     }
 }

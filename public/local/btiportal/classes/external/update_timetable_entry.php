@@ -21,6 +21,7 @@ class update_timetable_entry extends external_api {
             'starttime' => new external_value(PARAM_INT, 'starttime', VALUE_DEFAULT, -1),
             'endtime' => new external_value(PARAM_INT, 'endtime', VALUE_DEFAULT, -1),
             'programmeid' => new external_value(PARAM_INT, 'programmeid', VALUE_DEFAULT, -1),
+            'programmecohortid' => new external_value(PARAM_INT, 'programmecohortid', VALUE_DEFAULT, -1),
             'courseunitid' => new external_value(PARAM_INT, 'courseunitid', VALUE_DEFAULT, -1),
             'moodlecourseid' => new external_value(PARAM_INT, 'moodlecourseid', VALUE_DEFAULT, -1),
             'lecturerid' => new external_value(PARAM_INT, 'lecturerid', VALUE_DEFAULT, -1),
@@ -44,6 +45,7 @@ class update_timetable_entry extends external_api {
         int $starttime = -1,
         int $endtime = -1,
         int $programmeid = -1,
+        int $programmecohortid = -1,
         int $courseunitid = -1,
         int $moodlecourseid = -1,
         int $lecturerid = -1,
@@ -60,15 +62,15 @@ class update_timetable_entry extends external_api {
     ): array {
         global $USER;
         self::validate_parameters(self::execute_parameters(), compact(
-            'id', 'departmentid', 'sessiondate', 'starttime', 'endtime', 'programmeid', 'courseunitid',
-            'moodlecourseid', 'lecturerid', 'academicyearid', 'semesterid', 'room', 'deliverymode',
+            'id', 'departmentid', 'sessiondate', 'starttime', 'endtime', 'programmeid', 'programmecohortid',
+            'courseunitid', 'moodlecourseid', 'lecturerid', 'academicyearid', 'semesterid', 'room', 'deliverymode',
             'recurrence', 'status', 'notes', 'meetinglink', 'allowwarningoverride', 'overridereason'
         ));
         department_auth_helper::require_operational_access(null, 'local/btiportal:managetimetable');
         $input = [];
         foreach ([
-            'departmentid', 'sessiondate', 'starttime', 'endtime', 'programmeid', 'courseunitid',
-            'moodlecourseid', 'lecturerid', 'academicyearid', 'semesterid',
+            'departmentid', 'sessiondate', 'starttime', 'endtime', 'programmeid', 'programmecohortid',
+            'courseunitid', 'moodlecourseid', 'lecturerid', 'academicyearid', 'semesterid',
         ] as $key) {
             if (${$key} >= 0) {
                 $input[$key] = ${$key};

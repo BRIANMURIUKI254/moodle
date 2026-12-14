@@ -34,6 +34,9 @@ class student_admission_helper {
         if (empty($placement['admissiondate'])) {
             $placement['admissiondate'] = time();
         }
+        if (!empty($placement['programmecohortid'])) {
+            $placement = student_intake_helper::merge_intake_into_placement($placement, (int)$placement['programmecohortid']);
+        }
         $placement = self::infer_org_placement($placement);
 
         $transaction = $DB->start_delegated_transaction();
@@ -66,6 +69,9 @@ class student_admission_helper {
         }
 
         $placement['userid'] = $userid;
+        if (!empty($placement['programmecohortid'])) {
+            $placement = student_intake_helper::merge_intake_into_placement($placement, (int)$placement['programmecohortid']);
+        }
         $placement = self::infer_org_placement($placement);
         $result = student_profile_helper::update((int)$existing->id, $placement, $actorid);
         return self::after_admission($userid, $result);
@@ -87,6 +93,9 @@ class student_admission_helper {
         $record['setupwarning'] = $warnings ? implode(' | ', array_column($warnings, 'message')) : '';
         $record['enrolmentenrolled'] = 0;
         student_fees_helper::ensure_unpaid_row($userid, 0);
+        if ((int)($record['programmecohortid'] ?? 0) > 0) {
+            intake_course_access_helper::sync_for_student($userid);
+        }
         $result['record'] = $record;
         $result['warnings'] = $warnings;
         return $result;

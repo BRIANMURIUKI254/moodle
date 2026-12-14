@@ -116,6 +116,7 @@ class programme_cohort_helper {
             'deliverymode' => (string)($row->deliverymode ?? ''),
             'academicyearid' => (int)$row->academicyearid,
             'semesterid' => (int)$row->semesterid,
+            'curriculumid' => (int)($row->curriculumid ?? 0),
         ];
     }
 
@@ -209,6 +210,9 @@ class programme_cohort_helper {
             'semesterid' => max(0, (int)($input['semesterid'] ?? 0)),
             'timemodified' => $now,
         ];
+        if ($DB->get_manager()->field_exists('local_btiportal_programme_cohort', 'curriculumid')) {
+            $row->curriculumid = max(0, (int)($input['curriculumid'] ?? 0));
+        }
 
         if ($id > 0) {
             $existing = $DB->get_record('local_btiportal_programme_cohort', ['id' => $id, 'programmeid' => $programmeid]);

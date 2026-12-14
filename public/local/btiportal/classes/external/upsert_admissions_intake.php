@@ -25,6 +25,7 @@ class upsert_admissions_intake extends external_api {
             'registration_fee_minor' => new external_value(PARAM_INT, 'Override', VALUE_DEFAULT, 0),
             'initial_course_fee_minor' => new external_value(PARAM_INT, 'Override', VALUE_DEFAULT, 0),
             'payment_arrangement' => new external_value(PARAM_TEXT, '', VALUE_DEFAULT, ''),
+            'curriculum_id' => new external_value(PARAM_INT, 'Optional curriculum override for this intake', VALUE_DEFAULT, 0),
         ]);
     }
 
@@ -41,7 +42,8 @@ class upsert_admissions_intake extends external_api {
         string $delivery_mode = '',
         int $registration_fee_minor = 0,
         int $initial_course_fee_minor = 0,
-        string $payment_arrangement = ''
+        string $payment_arrangement = '',
+        int $curriculum_id = 0
     ): array {
         $context = \context_system::instance();
         self::validate_context($context);
@@ -60,6 +62,7 @@ class upsert_admissions_intake extends external_api {
             'registration_fee_minor' => $registration_fee_minor,
             'initial_course_fee_minor' => $initial_course_fee_minor,
             'payment_arrangement' => $payment_arrangement,
+            'curriculum_id' => $curriculum_id,
         ]);
         $result = programme_cohort_helper::save_intake([
             'id' => (int)$params['intake_id'],
@@ -75,6 +78,7 @@ class upsert_admissions_intake extends external_api {
             'registrationfeeamount' => (int)$params['registration_fee_minor'],
             'initialcoursefeeamount' => (int)$params['initial_course_fee_minor'],
             'paymentarrangement' => (string)$params['payment_arrangement'],
+            'curriculumid' => (int)$params['curriculum_id'],
         ]);
         if (!$result['ok']) {
             throw new \invalid_parameter_exception($result['errors'][0]['message'] ?? 'Could not save intake');

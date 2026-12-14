@@ -398,6 +398,13 @@ class timetable_helper {
         }
         $where .= ' AND (' . implode(' OR ', $parts) . ')';
 
+        global $DB;
+        $intakeid = student_intake_helper::resolve_programme_cohort_id($studentid);
+        if ($intakeid > 0 && $DB->get_manager()->field_exists('local_btiportal_timetable', 'programmecohortid')) {
+            $where .= ' AND (programmecohortid = :studentprogrammecohortid OR programmecohortid = 0)';
+            $params['studentprogrammecohortid'] = $intakeid;
+        }
+
         foreach (['courseunitid', 'moodlecourseid'] as $key) {
             if (!empty($filters[$key])) {
                 $where .= " AND {$key} = :{$key}";
@@ -455,7 +462,7 @@ class timetable_helper {
             $params['departmentid'] = $departmentid;
         }
 
-        foreach (['programmeid', 'courseunitid', 'moodlecourseid', 'lecturerid', 'academicyearid', 'semesterid'] as $key) {
+        foreach (['programmeid', 'courseunitid', 'moodlecourseid', 'lecturerid', 'academicyearid', 'semesterid', 'programmecohortid'] as $key) {
             if (!empty($filters[$key])) {
                 $where .= " AND {$key} = :{$key}";
                 $params[$key] = (int)$filters[$key];
@@ -677,15 +684,31 @@ class timetable_helper {
             }
         }
 
+        $programmecohortid = (int)($input['programmecohortid'] ?? 0);
+        $programmeid = (int)($input['programmeid'] ?? 0);
+        if ($programmecohortid > 0) {
+            global $DB;
+            if ($DB->get_manager()->field_exists('local_btiportal_timetable', 'programmecohortid')) {
+                $cohort = programme_cohort_helper::get($programmecohortid);
+                if (!$cohort) {
+                    $errors[] = ['field' => 'programmecohortid', 'message' => 'Admissions intake not found'];
+                } else if ($programmeid > 0 && (int)$cohort['programmeid'] !== $programmeid) {
+                    $errors[] = ['field' => 'programmecohortid', 'message' => 'Intake does not match programme'];
+                } else if ($programmeid <= 0) {
+                    $programmeid = (int)$cohort['programmeid'];
+                }
+            } else {
+                $programmecohortid = 0;
+            }
+        }
+
         if ($errors) {
             return ['errors' => $errors];
         }
 
-        return [
-            'errors' => [],
-            'data' => [
+        $data = [
                 'departmentid' => $departmentid,
-                'programmeid' => (int)($input['programmeid'] ?? 0),
+                'programmeid' => $programmeid,
                 'courseunitid' => $courseunitid,
                 'moodlecourseid' => $moodlecourseid,
                 'lecturerid' => (int)($input['lecturerid'] ?? 0),
@@ -704,7 +727,13 @@ class timetable_helper {
                 'overrideby' => (int)($input['overrideby'] ?? 0),
                 'overridetime' => (int)($input['overridetime'] ?? 0),
                 'overridereason' => substr((string)($input['overridereason'] ?? ''), 0, 255),
-            ],
+        ];
+        if (isset($programmecohortid)) {
+            $data['programmecohortid'] = $programmecohortid;
+        }
+        return [
+            'errors' => [],
+            'data' => $data,
         ];
     }
 
@@ -740,6 +769,7 @@ class timetable_helper {
             'id' => (int)$row->id,
             'departmentid' => (int)$row->departmentid,
             'programmeid' => (int)$row->programmeid,
+            'programmecohortid' => (int)($row->programmecohortid ?? 0),
             'courseunitid' => (int)$row->courseunitid,
             'moodlecourseid' => (int)$row->moodlecourseid,
             'lecturerid' => $lecturerid,
@@ -775,6 +805,7 @@ class timetable_helper {
             'id' => new \core_external\external_value(PARAM_INT, 'id'),
             'departmentid' => new \core_external\external_value(PARAM_INT, 'departmentid'),
             'programmeid' => new \core_external\external_value(PARAM_INT, 'programmeid'),
+            'programmecohortid' => new \core_external\external_value(PARAM_INT, 'Admissions intake id (0 = all)', VALUE_DEFAULT, 0),
             'courseunitid' => new \core_external\external_value(PARAM_INT, 'courseunitid'),
             'moodlecourseid' => new \core_external\external_value(PARAM_INT, 'moodlecourseid'),
             'lecturerid' => new \core_external\external_value(PARAM_INT, 'lecturerid'),

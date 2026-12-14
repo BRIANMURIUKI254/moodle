@@ -74,6 +74,9 @@ class student_course_access_helper {
                 $items[] = self::format_access_row($unit, 'unmapped', 0, 0, 'Course Unit is not connected to Moodle.');
             }
         }
+
+        $intakesync = intake_course_access_helper::sync_for_student($userid);
+
         return [
             'ok' => $failed === 0 ? 1 : 0,
             'userid' => $userid,
@@ -83,6 +86,8 @@ class student_course_access_helper {
             'reused' => $reused,
             'failed' => $failed,
             'count' => count($items),
+            'intakecohortsynced' => (int)($intakesync['cohortsynced'] ?? 0),
+            'intakegroupsjoined' => (int)($intakesync['groupsjoined'] ?? 0),
         ];
     }
 

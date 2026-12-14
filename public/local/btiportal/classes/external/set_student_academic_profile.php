@@ -9,6 +9,7 @@ use core_external\external_value;
 use local_btiportal\academic_api_response;
 use local_btiportal\academic_auth_helper;
 use local_btiportal\student_admission_helper;
+use local_btiportal\student_intake_helper;
 use local_btiportal\student_profile_helper;
 
 /**
@@ -37,6 +38,7 @@ class set_student_academic_profile extends external_api {
             'deliverymode' => new external_value(PARAM_ALPHANUMEXT, 'Delivery mode', VALUE_DEFAULT, ''),
             'campus' => new external_value(PARAM_TEXT, 'Campus', VALUE_DEFAULT, ''),
             'intake' => new external_value(PARAM_TEXT, 'Intake', VALUE_DEFAULT, ''),
+            'programmecohortid' => new external_value(PARAM_INT, 'Admissions intake row id', VALUE_DEFAULT, 0),
             'scholarship' => new external_value(PARAM_TEXT, 'Scholarship', VALUE_DEFAULT, ''),
             'sponsor' => new external_value(PARAM_TEXT, 'Sponsor', VALUE_DEFAULT, ''),
         ]);
@@ -47,7 +49,8 @@ class set_student_academic_profile extends external_api {
         int $semesterid = 0, int $admissiondate = 0, string $admissionstatus = 'active',
         string $academicstatus = 'active', int $expectedcompletion = 0, string $status = 'active',
         string $entrytype = '', string $studymode = '', string $deliverymode = '',
-        string $campus = '', string $intake = '', string $scholarship = '', string $sponsor = ''
+        string $campus = '', string $intake = '', int $programmecohortid = 0,
+        string $scholarship = '', string $sponsor = ''
     ): array {
         global $USER;
         $params = self::validate_parameters(self::execute_parameters(), [
@@ -59,9 +62,13 @@ class set_student_academic_profile extends external_api {
             'academicstatus' => $academicstatus, 'expectedcompletion' => $expectedcompletion,
             'status' => $status,
             'entrytype' => $entrytype, 'studymode' => $studymode, 'deliverymode' => $deliverymode,
-            'campus' => $campus, 'intake' => $intake, 'scholarship' => $scholarship, 'sponsor' => $sponsor,
+            'campus' => $campus, 'intake' => $intake, 'programmecohortid' => $programmecohortid,
+            'scholarship' => $scholarship, 'sponsor' => $sponsor,
         ]);
         academic_auth_helper::require_manage_academic();
+        if ((int)$params['programmecohortid'] > 0) {
+            $params = student_intake_helper::merge_intake_into_placement($params, (int)$params['programmecohortid']);
+        }
         // Omit empty placement meta so updates do not wipe previously stored values.
         foreach (['entrytype', 'studymode', 'deliverymode', 'campus', 'intake', 'scholarship', 'sponsor'] as $key) {
             if (!array_key_exists($key, $params) || $params[$key] === '') {

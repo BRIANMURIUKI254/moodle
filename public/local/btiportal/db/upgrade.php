@@ -3517,5 +3517,35 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026112411, 'local', 'btiportal');
     }
 
+    if ($oldversion < 2026112416) {
+        $dbman = $DB->get_manager();
+
+        $profiletable = new xmldb_table('local_btiportal_student_profile');
+        $pcfield = new xmldb_field('programmecohortid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        if ($dbman->table_exists($profiletable) && !$dbman->field_exists($profiletable, $pcfield)) {
+            $dbman->add_field($profiletable, $pcfield);
+        }
+
+        $cohorttable = new xmldb_table('local_btiportal_programme_cohort');
+        $currfield = new xmldb_field('curriculumid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        if ($dbman->table_exists($cohorttable) && !$dbman->field_exists($cohorttable, $currfield)) {
+            $dbman->add_field($cohorttable, $currfield);
+        }
+
+        $ttable = new xmldb_table('local_btiportal_timetable');
+        $ttfield = new xmldb_field('programmecohortid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        if ($dbman->table_exists($ttable) && !$dbman->field_exists($ttable, $ttfield)) {
+            $dbman->add_field($ttable, $ttfield);
+            $idx = new xmldb_index('programmecohort_ix', XMLDB_INDEX_NOTUNIQUE, ['programmecohortid']);
+            if (!$dbman->index_exists($ttable, $idx)) {
+                $dbman->add_index($ttable, $idx);
+            }
+        }
+
+        external_update_descriptions('local_btiportal');
+        \local_btiportal\plugin_build_helper::refresh_git_sha();
+        upgrade_plugin_savepoint(true, 2026112416, 'local', 'btiportal');
+    }
+
     return true;
 }

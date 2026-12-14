@@ -89,6 +89,13 @@ class student_portal_upsert_helper {
             $rawintake = (int)($input['requested_cohort_id'] ?? 0);
         }
         $requestedcohort = programme_cohort_helper::resolve_row_id($programmeid, $rawintake);
+        if ($requestedcohort > 0 && !empty($result['record']['id'])) {
+            $merged = student_intake_helper::merge_intake_into_placement([
+                'userid' => $userid,
+                'programmeid' => $programmeid,
+            ], $requestedcohort);
+            student_profile_helper::update((int)$result['record']['id'], $merged, $actorid);
+        }
         if ($applicationreference !== '') {
             admissions_application_helper::upsert_for_user($userid, $applicationreference, $programmeid, $requestedcohort);
         }

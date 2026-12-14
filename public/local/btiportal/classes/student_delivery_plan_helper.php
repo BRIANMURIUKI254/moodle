@@ -24,10 +24,14 @@ class student_delivery_plan_helper {
         fees_gate_helper::require_cleared($userid);
 
         $profile = self::resolve_placement_gaps($profile, true);
+        $curriculumid = student_intake_helper::effective_curriculum_id($profile);
+        if ($curriculumid > 0 && $curriculumid !== (int)$profile['curriculumid']) {
+            $profile['curriculumid'] = $curriculumid;
+        }
 
         $blockers = self::enrolment_blockers($profile);
         $units = curriculum_delivery_helper::list_course_units_for_placement(
-            (int)$profile['curriculumid'],
+            $curriculumid,
             (int)$profile['curriculumyearid'],
             (int)$profile['curriculumsemesterid']
         );

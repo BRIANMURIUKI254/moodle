@@ -20,6 +20,7 @@ class create_timetable_entry extends external_api {
             'starttime' => new external_value(PARAM_INT, 'starttime'),
             'endtime' => new external_value(PARAM_INT, 'endtime'),
             'programmeid' => new external_value(PARAM_INT, 'programmeid', VALUE_DEFAULT, 0),
+            'programmecohortid' => new external_value(PARAM_INT, 'Admissions intake id (0 = all)', VALUE_DEFAULT, 0),
             'courseunitid' => new external_value(PARAM_INT, 'courseunitid', VALUE_DEFAULT, 0),
             'moodlecourseid' => new external_value(PARAM_INT, 'moodlecourseid', VALUE_DEFAULT, 0),
             'lecturerid' => new external_value(PARAM_INT, 'lecturerid', VALUE_DEFAULT, 0),
@@ -42,6 +43,7 @@ class create_timetable_entry extends external_api {
         int $starttime,
         int $endtime,
         int $programmeid = 0,
+        int $programmecohortid = 0,
         int $courseunitid = 0,
         int $moodlecourseid = 0,
         int $lecturerid = 0,
@@ -58,7 +60,7 @@ class create_timetable_entry extends external_api {
     ): array {
         global $USER;
         $params = self::validate_parameters(self::execute_parameters(), compact(
-            'departmentid', 'sessiondate', 'starttime', 'endtime', 'programmeid', 'courseunitid',
+            'departmentid', 'sessiondate', 'starttime', 'endtime', 'programmeid', 'programmecohortid', 'courseunitid',
             'moodlecourseid', 'lecturerid', 'academicyearid', 'semesterid', 'room', 'deliverymode',
             'recurrence', 'status', 'notes', 'meetinglink', 'allowwarningoverride', 'overridereason'
         ));

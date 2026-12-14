@@ -40,6 +40,9 @@ Academic envelope:
         "registrationFeeMinor": 200000,
         "initialCourseFeeMinor": 1500000,
         "paymentArrangement": "Pay registration first, then initial course fee after admission.",
+        "duration": 4,
+        "durationunit": "years",
+        "durationText": "4 years",
         "cohorts": [
           {
             "intakeId": 7,
@@ -71,7 +74,7 @@ Academic envelope:
 | `*FeeMinor` | **Authoritative** — integer **minor units** (same as Paystack: KES × 100). Used internally for checkout. |
 | `currency` | Uppercase ISO code from programme (`tuitionfeecurrency`, default `KES`). |
 
-Intake `*FeeMinor` of `0` means “use programme default” at checkout resolution.
+On the **website programme feed**, each cohort’s `*Fee` / `*FeeMinor` values are **effective** amounts (programme defaults applied when no per-intake override is stored). Checkout uses the same resolution. The portal **admin** API `get_admissions_programme_setup` still returns raw override columns on each intake (`0` = inherit programme default).
 
 ---
 

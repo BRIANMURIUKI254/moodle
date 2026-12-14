@@ -43,6 +43,24 @@ docker exec -u www-data moodle-app php admin/cli/purge_caches.php
 
 Manual API checks: `docs/ACADEMIC_WS_MANUAL_TESTS.md`.
 
+## Admissions intakes (website cohorts)
+
+Configured in the **BTI LMS React portal** (not on bti.ac.ke):
+
+- **URL:** `/admin/admissions` (admin sidebar → **Admissions intakes**)
+- **From course catalogue:** **Course Management** → view a course → **Admissions intakes & fees**
+
+Website catalogue (`list_programmes_for_website`) includes **duration** / **durationText** and full **tuitionFeeMinor** / **feeAmount** (separate from admissions registration & initial course fees). Set catalogue tuition on `/admin/admissions` (≥ **2026112414**).
+
+Requires plugin **≥ 2026112411** and web services:
+
+- `local_btiportal_get_admissions_programme_setup`
+- `local_btiportal_upsert_admissions_programme_fees`
+- `local_btiportal_upsert_admissions_intake`
+- `local_btiportal_delete_admissions_intake`
+
+The signed-in admin token needs `local/btiportal:manageacademic` (same as other academic admin pages).
+
 ### Known environment limitation — PHP syntax checks
 
 There is **no host `php` on PATH** in the typical Windows/PowerShell workspace. Do **not** rely on `php -l` on the host; it fails with `CommandNotFoundException`.
