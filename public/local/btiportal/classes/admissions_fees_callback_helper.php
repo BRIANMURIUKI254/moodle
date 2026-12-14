@@ -99,9 +99,11 @@ class admissions_fees_callback_helper {
             $email = trim((string)$user->email);
         }
 
+        $appref = trim($applicationreference);
         $payload = [
             'feeType' => $feetype,
-            'reference' => trim($applicationreference),
+            'reference' => $appref,
+            'admissionReference' => $appref,
             'userid' => $userid,
             'email' => $email,
             'paidAt' => gmdate('Y-m-d\TH:i:s.000\Z', time()),

@@ -3547,5 +3547,25 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026112416, 'local', 'btiportal');
     }
 
+    if ($oldversion < 2026112417) {
+        require_once($CFG->libdir . '/externallib.php');
+        $service = $DB->get_record('external_services', ['shortname' => 'bti_portal_api'], '*', MUST_EXIST);
+        $fn = 'local_btiportal_verify_admissions_fee_payment';
+        if (!$DB->record_exists('external_services_functions', [
+            'externalserviceid' => $service->id,
+            'functionname' => $fn,
+        ])) {
+            $ef = $DB->get_record('external_functions', ['name' => $fn], '*', MUST_EXIST);
+            $rec = (object)[
+                'externalserviceid' => $service->id,
+                'functionname' => $fn,
+            ];
+            $DB->insert_record('external_services_functions', $rec);
+        }
+        external_update_descriptions('local_btiportal');
+        \local_btiportal\plugin_build_helper::refresh_git_sha();
+        upgrade_plugin_savepoint(true, 2026112417, 'local', 'btiportal');
+    }
+
     return true;
 }

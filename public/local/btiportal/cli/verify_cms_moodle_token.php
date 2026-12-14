@@ -51,6 +51,7 @@ $fns = [
     'local_btiportal_list_programmes',
     'local_btiportal_list_programmes_for_website',
     'local_btiportal_initialize_admissions_fee_payment',
+    'local_btiportal_verify_admissions_fee_payment',
     'local_btiportal_finalize_admissions_intake',
     'local_btiportal_list_academic_years',
     'local_btiportal_list_semesters',

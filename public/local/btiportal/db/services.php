@@ -471,6 +471,14 @@ $functions = [
         'capabilities'=> 'local/btiportal:managestudentfees',
         'ajax'        => true,
     ],
+    'local_btiportal_verify_admissions_fee_payment' => [
+        'classname'   => 'local_btiportal\\external\\verify_admissions_fee_payment',
+        'methodname'  => 'execute',
+        'description' => 'CMS: verify Paystack and complete registration or initial course fee.',
+        'type'        => 'write',
+        'capabilities'=> 'local/btiportal:managestudentfees',
+        'ajax'        => true,
+    ],
     'local_btiportal_finalize_admissions_intake' => [
         'classname'   => 'local_btiportal\\external\\finalize_admissions_intake',
         'methodname'  => 'execute',
@@ -1910,6 +1918,7 @@ $services_disabled = [
             'local_btiportal_list_programmes',
             'local_btiportal_list_programmes_for_website',
             'local_btiportal_initialize_admissions_fee_payment',
+            'local_btiportal_verify_admissions_fee_payment',
             'local_btiportal_finalize_admissions_intake',
             'local_btiportal_get_admissions_programme_setup',
             'local_btiportal_upsert_admissions_programme_fees',
