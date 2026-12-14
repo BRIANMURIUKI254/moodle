@@ -3549,6 +3549,7 @@ function xmldb_local_btiportal_upgrade($oldversion) {
 
     if ($oldversion < 2026112417) {
         require_once($CFG->libdir . '/externallib.php');
+        external_update_descriptions('local_btiportal');
         $service = $DB->get_record('external_services', ['shortname' => 'bti_portal_api'], '*', MUST_EXIST);
         $fn = 'local_btiportal_verify_admissions_fee_payment';
         if (!$DB->record_exists('external_services_functions', [
