@@ -45,6 +45,8 @@ Manual API checks: `docs/ACADEMIC_WS_MANUAL_TESTS.md`.
 
 ## Admissions intakes (website cohorts)
 
+**Students enrol via the apply website (CMS)** — `upsert_student` → admissions fees → `finalize_admissions_intake`. Test cohort/intake behaviour on that path, not portal Admit student. See **`docs/CMS_ADMISSIONS_WS.md`** → *Testing cohort / intake (website applicants)*.
+
 Configured in the **BTI LMS React portal** (not on bti.ac.ke):
 
 - **URL:** `/admin/admissions` (admin sidebar → **Admissions intakes**)

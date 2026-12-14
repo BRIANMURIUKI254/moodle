@@ -4,6 +4,8 @@
 
 Moodle is **authoritative** for fee amounts, Paystack checkout, and payment verification. Admissions fees are **separate** from enrolled-student **semester tuition** (portal `initialize_fees_payment` / `set_fees_paid`).
 
+**Production enrolment path:** applicants enter via the **apply website** (CMS), not the portal **Admit student** wizard. Cohort/intake testing must follow the flow below end to end, or the equivalent WS sequence with the CMS service token.
+
 ## Identity: application reference
 
 | Field | Role |
@@ -153,9 +155,9 @@ Display fee strings are derived from Moodle minor units (same base as Paystack).
 | Parameter | Notes |
 |-----------|--------|
 | `application_reference` | Stored on `local_btiportal_admissions_application` |
-| `requested_intake_id` | Selected `intakeId` |
+| `requested_intake_id` | Selected `intakeId` from programme feed `cohorts[].intakeId` |
 
-Does not enrol programme container or grant learning access.
+When `requested_intake_id` resolves, Moodle stores **`programmecohortid`** on the student profile and copies intake name / access-gate year-semester / optional intake **curriculum override** (plugin **2026112416+**). Does **not** enrol unit Moodle courses or grant full learning access until **finalize** (and may still need `year_of_study` for curriculum semester — see [CMS_APPLY_ROLLOUT.md](./CMS_APPLY_ROLLOUT.md)).
 
 ---
 
@@ -170,7 +172,7 @@ Does not enrol programme container or grant learning access.
 
 **Preconditions:** registration paid, initial course fee paid.
 
-**Effects:** Moodle cohort membership (if configured), student profile intake fields, semester paid for intake period, programme container enrolment.
+**Effects (2026112416+):** Moodle cohort membership (if intake has `moodlecohortid`), **`programmecohortid`** + intake label on profile, semester marked paid for intake access-gate period, **programme container** enrolment, **pathway enrol** on mapped unit courses (when profile has curriculum placement), **cohort-sync** enrol instances on unit courses, **per-intake Moodle groups** on shared unit shells (`idnumber` `btiportal:intake:{intakeId}`).
 
 **Response:**
 
@@ -254,9 +256,61 @@ Only after `finalize_admissions_intake` succeeds.
 
 ---
 
+## Testing cohort / intake (website applicants)
+
+Use **two open intakes** on the same programme (different names; link **different Moodle cohorts** if you test cohort-sync). Configure intakes in portal **`/admin/admissions`** or Moodle `admissions_fees.php`.
+
+### A. Preconditions
+
+1. Plugin upgraded to **2026112416+** (`programmecohortid`, intake `curriculumid`, timetable intake scope).
+2. CMS service token passes `php local/btiportal/cli/verify_cms_moodle_token.php --username=…`.
+3. Programme feed shows both intakes: `local_btiportal_list_programmes_for_website`.
+4. CMS sends **`requested_intake_id`** = chosen `cohorts[].intakeId` on apply (`upsert_student`) and keeps the same id through checkout.
+5. CMS upsert should include **`year_of_study: 1`** plus current **`academic_year`** / **`semester`** ids from Moodle (see [CMS_APPLY_ROLLOUT.md](./CMS_APPLY_ROLLOUT.md)) so unit pathway enrol works right after finalize.
+
+### B. Happy path (real apply site)
+
+| Step | Who | Check |
+|------|-----|--------|
+| 1 | Applicant | Pick programme + **intake** on apply site (must match feed `intakeId`). |
+| 2 | CMS | After Moodle user created, `upsert_student` with `application_reference`, `programme_id`, `requested_intake_id`, calendar fields, `year_of_study`. |
+| 3 | Applicant | Pay **registration** → CMS receives callback `feeType: registration` with `intakeId`. |
+| 4 | CMS | Admission approved (business step). |
+| 5 | Applicant | Pay **initial course fee** → callback `feeType: course` (**no** `cohort_assigned` yet). |
+| 6 | CMS | Call **`finalize_admissions_intake`** (`application_reference`, optional `intake_id` override). |
+| 7 | CMS | Callback `feeType: cohort_assigned`, `accessReady: true`, `intakeId`, `moodleCohortId`. |
+| 8 | Student | Log into **BTI LMS portal** → courses/timetable/assignments per fees gate. |
+
+### C. Moodle-side verification (after step 6)
+
+Run for the applicant `userid`:
+
+| Check | Where |
+|-------|--------|
+| `programmecohortid` = selected intake | Profile row / `get_student_academic_profile` |
+| Member of intake Moodle cohort | Site → Cohorts |
+| Enrolled on **programme container** | Participants |
+| Unit course enrol + cohort-sync method (if cohort linked) | Course → Enrolment methods |
+| Group `btiportal:intake:{id}` on unit course | Course → Groups |
+
+### D. Intake-only timetable
+
+1. Admin publishes a **published** timetable row for a shared unit with **`programmecohortid`** = intake A only.
+2. Website applicant on intake A sees it in portal timetable; applicant on intake B does **not** (both still see rows with intake `0`).
+
+### E. WS-only smoke (no browser apply)
+
+With CMS token, replay steps 2 → 6 for two test users differing only by `requested_intake_id`, then run checks in **C** and **D**. Use Paystack test mode or mark fees paid in Moodle dev only if your environment allows bypassing real checkout.
+
+### F. Portal Admit student
+
+Optional for staff-created records; **not** the production path. Website tests in **B–E** are authoritative for go-live.
+
+---
+
 ## Admin configuration (Moodle)
 
-1. **Upgrade** plugin to **2026112408+** (`php admin/cli/upgrade.php`).
+1. **Upgrade** plugin to **2026112416+** for intake curriculum + cohort course access (`php admin/cli/upgrade.php`).
 2. **UI** — **BTI LMS portal:** `/admin/admissions` (admins) or Moodle `/local/btiportal/admissions_fees.php`.
 3. **Programme fees** (or DB) — `local_btiportal_programme`: `registrationfeeamount`, `initialcoursefeeamount`, `paymentarrangement` (minor units).
 4. **Intakes** (or DB) — `local_btiportal_programme_cohort`:
