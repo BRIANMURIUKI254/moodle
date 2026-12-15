@@ -334,3 +334,23 @@ Verify token capabilities:
 
 - `managestudentfees` — upsert, admissions checkout, finalize intake, `set_fees_paid`
 - `viewacademic` — programme feed
+
+### Production callback verification (no secret in output)
+
+On the **production Moodle host** (`api.bticollege.ac.ke`), after upgrade to **2026112417** and setting callback URL + HMAC secret:
+
+```bash
+php local/btiportal/cli/report_admissions_integration_status.php
+php local/btiportal/cli/report_admissions_integration_status.php --probe --reference=BTI/APP/TEST/PROBE
+```
+
+Align secret from server env (same value as CMS `LMS_FEES_CALLBACK_SECRET`; do not commit):
+
+```bash
+export LMS_FEES_CALLBACK_SECRET='…'
+php local/btiportal/cli/align_admissions_callback_secret.php
+```
+
+Or set **Admissions fees callback HMAC secret** under **Site administration → Plugins → Local plugins → BTI Portal** (plugin config overrides env).
+
+Probe success: **HTTP 2xx**, or **400/404** with a business validation body — **not** `401 invalid_signature`.
