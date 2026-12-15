@@ -33,6 +33,15 @@ class intake_course_access_helper {
   public static function sync_for_student(int $userid): array {
     global $CFG;
 
+    if ($userid <= 0) {
+      return ['cohortsynced' => 0, 'groupsjoined' => 0, 'courses' => []];
+    }
+    if (fees_gate_helper::is_enabled()
+      && fees_gate_helper::is_subject_to_gate($userid)
+      && !student_fees_helper::is_paid($userid)) {
+      return ['cohortsynced' => 0, 'groupsjoined' => 0, 'courses' => []];
+    }
+
     $profile = student_profile_helper::get_by_userid($userid);
     if (!$profile) {
       return ['cohortsynced' => 0, 'groupsjoined' => 0, 'courses' => []];
@@ -85,7 +94,12 @@ class intake_course_access_helper {
 
     require_once($CFG->dirroot . '/enrol/cohort/locallib.php');
     if ($moodlecohortid > 0 && function_exists('enrol_cohort_sync')) {
+      $existingue = self::list_cohort_user_enrolment_ids($userid, $moodlecohortid);
       enrol_cohort_sync();
+      $intakestart = (int)($intake['startdate'] ?? 0);
+      if ($intakestart > 0) {
+        self::apply_intake_start_to_new_cohort_enrolments($userid, $moodlecohortid, $intakestart, $existingue);
+      }
     }
 
     return [
@@ -175,5 +189,77 @@ class intake_course_access_helper {
       groups_add_member($groupid, $userid);
     }
     return true;
+  }
+
+  /**
+   * @return list<int> user_enrolments.id values for cohort-sync instances
+   */
+  private static function list_cohort_user_enrolment_ids(int $userid, int $moodlecohortid): array {
+    global $DB;
+    if ($userid <= 0 || $moodlecohortid <= 0) {
+      return [];
+    }
+    $records = $DB->get_records_sql(
+      "SELECT ue.id
+         FROM {user_enrolments} ue
+         JOIN {enrol} e ON e.id = ue.enrolid
+        WHERE ue.userid = ?
+          AND e.enrol = 'cohort'
+          AND e.customint1 = ?",
+      [$userid, $moodlecohortid]
+    );
+    return array_map(static fn($r) => (int)$r->id, $records);
+  }
+
+  /**
+   * Set timestart on cohort enrolments created during sync only (does not alter existing rows).
+   */
+  private static function apply_intake_start_to_new_cohort_enrolments(
+    int $userid,
+    int $moodlecohortid,
+    int $intakestart,
+    array $existingenrolmentids
+  ): void {
+    global $DB, $CFG;
+
+    if ($userid <= 0 || $moodlecohortid <= 0 || $intakestart <= 0) {
+      return;
+    }
+    require_once($CFG->dirroot . '/enrol/cohort/lib.php');
+    $plugin = enrol_get_plugin('cohort');
+    if (!$plugin) {
+      return;
+    }
+
+    $existing = array_flip(array_map('intval', $existingenrolmentids));
+    $records = $DB->get_records_sql(
+      "SELECT ue.id, ue.enrolid, ue.timestart, ue.timeend
+         FROM {user_enrolments} ue
+         JOIN {enrol} e ON e.id = ue.enrolid
+        WHERE ue.userid = ?
+          AND e.enrol = 'cohort'
+          AND e.customint1 = ?",
+      [$userid, $moodlecohortid]
+    );
+    foreach ($records as $ue) {
+      $ueid = (int)$ue->id;
+      if (isset($existing[$ueid])) {
+        continue;
+      }
+      if ((int)$ue->timestart > 0) {
+        continue;
+      }
+      $instance = $DB->get_record('enrol', ['id' => (int)$ue->enrolid]);
+      if (!$instance) {
+        continue;
+      }
+      $plugin->update_user_enrol(
+        $instance,
+        $userid,
+        ENROL_USER_ACTIVE,
+        $intakestart,
+        (int)$ue->timeend
+      );
+    }
   }
 }

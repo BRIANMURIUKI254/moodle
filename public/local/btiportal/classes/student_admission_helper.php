@@ -85,6 +85,7 @@ class student_admission_helper {
         if (empty($result['ok']) || empty($result['record'])) {
             return $result;
         }
+        student_delivery_plan_helper::persist_profile_placement_gaps($userid);
         $record = $result['record'];
         $warnings = programme_container_helper::readiness_warnings(
             (int)($record['programmeid'] ?? 0),

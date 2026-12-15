@@ -23,7 +23,7 @@ class student_delivery_plan_helper {
         }
         fees_gate_helper::require_cleared($userid);
 
-        $profile = self::resolve_placement_gaps($profile, true);
+        $profile = self::resolve_placement_gaps($profile, false);
         $curriculumid = student_intake_helper::effective_curriculum_id($profile);
         if ($curriculumid > 0 && $curriculumid !== (int)$profile['curriculumid']) {
             $profile['curriculumid'] = $curriculumid;
@@ -139,7 +139,7 @@ class student_delivery_plan_helper {
                 }
             }
 
-            $items[] = [
+            $row = [
                 'courseunitid' => $cuid,
                 'code' => (string)$unit['code'],
                 'name' => (string)$unit['name'],
@@ -157,7 +157,14 @@ class student_delivery_plan_helper {
                 'completion' => $enrolment['completion'] ?? 'unknown',
                 'electiveselected' => $isselectedelective ? 1 : 0,
             ];
+            $startfields = student_intake_helper::class_start_fields_for_unit($userid, $row);
+            if ($startfields) {
+                $row = array_merge($row, $startfields);
+            }
+            $items[] = $row;
         }
+
+        $items = student_intake_helper::sort_units_by_effective_start($items);
 
         $electiveincomplete = 0;
         foreach ($electivegroups as $g) {
@@ -404,7 +411,7 @@ class student_delivery_plan_helper {
      * @param array $profile
      * @return array Updated profile (possibly with new semester ids)
      */
-    public static function resolve_placement_gaps(array $profile, bool $persist = true): array {
+    public static function resolve_placement_gaps(array $profile, bool $persist = false): array {
         global $DB, $USER;
 
         $userid = (int)($profile['userid'] ?? 0);
@@ -412,6 +419,9 @@ class student_delivery_plan_helper {
         $semid = (int)($profile['curriculumsemesterid'] ?? 0);
         $ayid = (int)($profile['academicyearid'] ?? 0);
         $instsem = (int)($profile['semesterid'] ?? 0);
+        $hadcurriculumsemester = $semid > 0;
+        $hadacademicyear = $ayid > 0;
+        $hadinstitutionalsem = $instsem > 0;
         $changed = false;
 
         if ($yearid > 0 && $semid <= 0 && $DB->get_manager()->table_exists('local_btiportal_curriculum_semester')) {
@@ -422,26 +432,32 @@ class student_delivery_plan_helper {
             }
         }
 
-        $intake = null;
-        $cohortid = student_intake_helper::resolve_programme_cohort_id($userid, $profile);
-        if ($cohortid > 0) {
-            $intake = programme_cohort_helper::get($cohortid);
+        $cohortid = (int)($profile['programmecohortid'] ?? 0);
+        if ($cohortid <= 0) {
+            $cohortid = student_intake_helper::resolve_programme_cohort_id($userid, $profile);
         }
+        $intake = $cohortid > 0 ? programme_cohort_helper::get($cohortid) : null;
 
         if ($intake) {
-            if ($ayid <= 0 && (int)($intake['academicyearid'] ?? 0) > 0) {
-                $profile['academicyearid'] = (int)$intake['academicyearid'];
-                $ayid = (int)$profile['academicyearid'];
+            $intakeay = (int)($intake['academicyearid'] ?? 0);
+            $intakesem = (int)($intake['semesterid'] ?? 0);
+            if ($ayid <= 0 && $intakeay > 0) {
+                $profile['academicyearid'] = $intakeay;
+                $ayid = $intakeay;
                 $changed = true;
             }
-            if ($instsem <= 0 && (int)($intake['semesterid'] ?? 0) > 0) {
-                $profile['semesterid'] = (int)$intake['semesterid'];
-                $instsem = (int)$profile['semesterid'];
+            if ($instsem <= 0 && $intakesem > 0) {
+                $profile['semesterid'] = $intakesem;
+                $instsem = $intakesem;
                 $changed = true;
             }
         }
 
-        if ($ayid > 0 && $instsem <= 0 && $DB->get_manager()->table_exists('local_btiportal_semester')) {
+        if (
+            $ayid > 0
+            && $instsem <= 0
+            && $DB->get_manager()->table_exists('local_btiportal_semester')
+        ) {
             $current = $DB->get_record('local_btiportal_semester', [
                 'academicyearid' => $ayid,
                 'iscurrent' => 1,
@@ -466,16 +482,34 @@ class student_delivery_plan_helper {
         if ($persist && $changed && $userid > 0 && !empty($profile['id'])) {
             $update = (object)[
                 'id' => (int)$profile['id'],
-                'academicyearid' => (int)$profile['academicyearid'],
-                'curriculumsemesterid' => (int)$profile['curriculumsemesterid'],
-                'semesterid' => (int)$profile['semesterid'],
                 'timemodified' => time(),
                 'usermodified' => !empty($USER->id) ? (int)$USER->id : 0,
             ];
-            $DB->update_record('local_btiportal_student_profile', $update);
+            if (!$hadacademicyear && (int)$profile['academicyearid'] > 0) {
+                $update->academicyearid = (int)$profile['academicyearid'];
+            }
+            if (!$hadcurriculumsemester && (int)$profile['curriculumsemesterid'] > 0) {
+                $update->curriculumsemesterid = (int)$profile['curriculumsemesterid'];
+            }
+            if (!$hadinstitutionalsem && (int)$profile['semesterid'] > 0) {
+                $update->semesterid = (int)$profile['semesterid'];
+            }
+            if (count((array)$update) > 3) {
+                $DB->update_record('local_btiportal_student_profile', $update);
+            }
         }
 
         return $profile;
+    }
+
+    /**
+     * Persist gap-filled placement fields after admission / profile upsert (not on read paths like get_plan).
+     */
+    public static function persist_profile_placement_gaps(int $userid): void {
+        $profile = student_profile_helper::get_by_userid($userid);
+        if ($profile) {
+            self::resolve_placement_gaps($profile, true);
+        }
     }
 
     /**
@@ -497,7 +531,7 @@ class student_delivery_plan_helper {
         }
         $semone = $DB->get_records(
             'local_btiportal_curriculum_semester',
-            ['curriculumyearid' => $curriculumyearid, 'semesternumber' => 1],
+            ['curriculumyearid' => $curriculumyearid, 'semesternumber' => 1, 'status' => 'active'],
             'id ASC',
             '*',
             0,
@@ -508,7 +542,7 @@ class student_delivery_plan_helper {
         }
         $list = $DB->get_records(
             'local_btiportal_curriculum_semester',
-            ['curriculumyearid' => $curriculumyearid],
+            ['curriculumyearid' => $curriculumyearid, 'status' => 'active'],
             'semesternumber ASC, id ASC',
             '*',
             0,
@@ -546,7 +580,7 @@ class student_delivery_plan_helper {
                     'enrolmentid' => new \core_external\external_value(PARAM_INT, 'enrolmentid'),
                     'completion' => new \core_external\external_value(PARAM_ALPHANUMEXT, 'completion'),
                     'electiveselected' => new \core_external\external_value(PARAM_INT, 'electiveselected', VALUE_OPTIONAL),
-                ])
+                ] + student_intake_helper::class_start_structure_keys())
             ),
             'summary' => new \core_external\external_single_structure([
                 'expected' => new \core_external\external_value(PARAM_INT, 'expected'),

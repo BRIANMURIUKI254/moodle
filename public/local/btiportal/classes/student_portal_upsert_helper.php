@@ -96,6 +96,7 @@ class student_portal_upsert_helper {
             ], $requestedcohort);
             student_profile_helper::update((int)$result['record']['id'], $merged, $actorid);
         }
+        student_delivery_plan_helper::persist_profile_placement_gaps($userid);
         if ($applicationreference !== '') {
             admissions_application_helper::upsert_for_user($userid, $applicationreference, $programmeid, $requestedcohort);
         }

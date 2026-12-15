@@ -219,7 +219,7 @@ class admissions_application_helper {
                 $where,
                 $params,
                 'timemodified DESC',
-                'amount, currency',
+                'id, amount, currency',
                 0,
                 1
             );
@@ -230,7 +230,7 @@ class admissions_application_helper {
             }
         }
 
-        if ($amount <= 0 && $programmeid > 0) {
+        if ((int)$app->registrationpaid === 1 && $amount <= 0 && $programmeid > 0) {
             $cohortrowid = (int)($app->assignedcohortid ?? 0);
             if ($cohortrowid <= 0) {
                 $cohortrowid = (int)($app->requestedcohortid ?? 0);
@@ -244,7 +244,7 @@ class admissions_application_helper {
             $currency = strtoupper(trim((string)($resolved['currency'] ?: 'KES')));
         }
 
-        $summary['amount_paid'] = $amount;
+        $summary['amount_paid'] = (int)$app->registrationpaid === 1 ? $amount : 0;
         $summary['currency'] = $currency !== '' ? $currency : 'KES';
 
         return $summary;

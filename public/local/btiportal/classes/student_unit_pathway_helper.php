@@ -140,7 +140,7 @@ class student_unit_pathway_helper {
             'moodleaccessible' => new \core_external\external_value(PARAM_INT, '1 when the student can access the Moodle course', VALUE_OPTIONAL),
             'accesscode' => new \core_external\external_value(PARAM_ALPHANUMEXT, 'ok|not_enrolled|unmapped|inaccessible|not_in_pathway', VALUE_OPTIONAL),
             'accessmessage' => new \core_external\external_value(PARAM_TEXT, 'Student-facing access message', VALUE_OPTIONAL),
-        ];
+        ] + student_intake_helper::class_start_structure_keys();
     }
 
     public static function pathway_structure_keys(): array {

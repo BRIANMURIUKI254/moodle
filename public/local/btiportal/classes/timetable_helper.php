@@ -435,9 +435,12 @@ class timetable_helper {
         );
         $out = [];
         foreach ($rows as $row) {
-            $out[] = self::format($row);
+            $out[] = student_intake_helper::annotate_timetable_entry_class_start(
+                $studentid,
+                self::format($row)
+            );
         }
-        return $out;
+        return student_intake_helper::sort_units_by_effective_start($out);
     }
 
     public static function list(int $userid, array $filters = []): array {
@@ -831,7 +834,7 @@ class timetable_helper {
             'timecreated' => new \core_external\external_value(PARAM_INT, 'timecreated'),
             'timemodified' => new \core_external\external_value(PARAM_INT, 'timemodified'),
             'usermodified' => new \core_external\external_value(PARAM_INT, 'usermodified'),
-        ];
+        ] + student_intake_helper::class_start_structure_keys();
     }
 
     /**

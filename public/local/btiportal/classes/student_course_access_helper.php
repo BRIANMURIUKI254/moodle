@@ -174,9 +174,28 @@ class student_course_access_helper {
                 $pathway[$bucket][$i]['moodleaccessible'] = $access['accessible'];
                 $pathway[$bucket][$i]['accesscode'] = $access['accesscode'];
                 $pathway[$bucket][$i]['accessmessage'] = $access['accessmessage'];
+                $startfields = student_intake_helper::class_start_fields_for_unit($userid, $pathway[$bucket][$i]);
+                if ($startfields) {
+                    $pathway[$bucket][$i] = array_merge($pathway[$bucket][$i], $startfields);
+                    if (!empty($startfields['not_started'])) {
+                        $pathway[$bucket][$i]['moodleaccessible'] = 0;
+                        $pathway[$bucket][$i]['accesscode'] = 'not_started';
+                        $pathway[$bucket][$i]['accessmessage'] = self::class_starts_message((int)$startfields['effective_start']);
+                    }
+                }
+            }
+            if ($bucket === 'current') {
+                $pathway[$bucket] = student_intake_helper::sort_units_by_effective_start($pathway[$bucket]);
             }
         }
         return $pathway;
+    }
+
+    private static function class_starts_message(int $effectivestart): string {
+        if ($effectivestart <= 0) {
+            return 'This class has not started yet.';
+        }
+        return 'This class starts on ' . userdate($effectivestart, get_string('strftimedate', 'langconfig')) . '.';
     }
 
     /**
