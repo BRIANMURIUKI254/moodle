@@ -106,6 +106,14 @@ class student_intake_helper {
       }
     }
 
+    $curriculumyearid = (int)($placement['curriculumyearid'] ?? 0);
+    if ($curriculumyearid > 0 && (int)($placement['curriculumsemesterid'] ?? 0) <= 0) {
+      $initialsem = student_delivery_plan_helper::initial_curriculum_semester_id($curriculumyearid);
+      if ($initialsem > 0) {
+        $placement['curriculumsemesterid'] = $initialsem;
+      }
+    }
+
     $moodlecohortid = (int)($intake['moodlecohortid'] ?? 0);
     if ($moodlecohortid > 0 && !empty($placement['userid'])) {
       intake_course_access_helper::ensure_moodle_cohort_membership((int)$placement['userid'], $moodlecohortid);

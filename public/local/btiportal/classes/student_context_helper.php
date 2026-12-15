@@ -40,7 +40,12 @@ class student_context_helper {
             $reason = 'FEES_UNPAID';
         }
 
+        $registrationfee = admissions_application_helper::get_registration_fee_summary_for_user($userid);
+
+        $hasprofile = $raw && (int)($raw['id'] ?? 0) > 0;
+
         return [
+            'has_academic_profile' => $hasprofile,
             'profile' => $profile,
             'fees' => [
                 'status' => $fees['status'],
@@ -52,6 +57,12 @@ class student_context_helper {
                 'amount_paid_currency' => (string)$paidmeta['currency'],
                 'semester_name' => $profile['semester'] ?? null,
                 'published' => !empty($semesterfees['published']),
+            ],
+            'registration_fee' => [
+                'paid' => !empty($registrationfee['paid']),
+                'paid_at' => !empty($registrationfee['paid_at']) ? (int)$registrationfee['paid_at'] : null,
+                'amount_paid' => max(0, (int)$registrationfee['amount_paid']),
+                'currency' => (string)($registrationfee['currency'] ?: 'KES'),
             ],
             'access' => [
                 'allowed' => $allowed ? true : false,
@@ -79,10 +90,17 @@ class student_context_helper {
                 'academic_year' => null,
                 'semester' => null,
                 'advisor' => null,
+                'admission_status' => null,
+                'academic_status' => null,
             ];
         }
 
-        $enriched = student_portal_helper::enrich_profile($raw);
+        $forlabels = $raw;
+        $cohortid = student_intake_helper::resolve_programme_cohort_id((int)($raw['userid'] ?? 0), $raw);
+        if ($cohortid > 0) {
+            $forlabels = student_intake_helper::merge_intake_into_placement($forlabels, $cohortid);
+        }
+        $enriched = student_portal_helper::enrich_profile($forlabels);
         $year = null;
         if (!empty($enriched['yearofstudy']) && (int)$enriched['yearofstudy'] > 0) {
             $year = (string)(int)$enriched['yearofstudy'];
@@ -97,6 +115,9 @@ class student_context_helper {
             $advisor = fullname($advisoruser);
         }
 
+        $admissionstatus = trim((string)($raw['admissionstatus'] ?? ''));
+        $academicstatus = trim((string)($raw['academicstatus'] ?? ''));
+
         return [
             'admission_no' => $admissionno,
             'programme' => self::null_if_empty($enriched['programmename'] ?? $enriched['programmecode'] ?? ''),
@@ -106,6 +127,8 @@ class student_context_helper {
             'academic_year' => self::null_if_empty($enriched['academicyearname'] ?? ''),
             'semester' => self::null_if_empty($enriched['semestername'] ?? $enriched['curriculumsemesterlabel'] ?? ''),
             'advisor' => $advisor,
+            'admission_status' => $admissionstatus !== '' ? $admissionstatus : null,
+            'academic_status' => $academicstatus !== '' ? $academicstatus : null,
         ];
     }
 

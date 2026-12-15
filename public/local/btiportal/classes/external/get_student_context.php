@@ -22,6 +22,7 @@ class get_student_context extends external_api {
 
     public static function execute_returns(): external_single_structure {
         return new external_single_structure([
+            'has_academic_profile' => new external_value(PARAM_BOOL, 'Student academic profile row exists'),
             'profile' => new external_single_structure([
                 'admission_no' => new external_value(PARAM_TEXT, 'Admission number', VALUE_OPTIONAL),
                 'programme' => new external_value(PARAM_TEXT, 'Programme', VALUE_OPTIONAL),
@@ -31,6 +32,8 @@ class get_student_context extends external_api {
                 'academic_year' => new external_value(PARAM_TEXT, 'Academic year', VALUE_OPTIONAL),
                 'semester' => new external_value(PARAM_TEXT, 'Semester', VALUE_OPTIONAL),
                 'advisor' => new external_value(PARAM_TEXT, 'Academic advisor', VALUE_OPTIONAL),
+                'admission_status' => new external_value(PARAM_ALPHANUMEXT, 'admissionstatus', VALUE_OPTIONAL),
+                'academic_status' => new external_value(PARAM_ALPHANUMEXT, 'academicstatus', VALUE_OPTIONAL),
             ]),
             'fees' => new external_single_structure([
                 'status' => new external_value(PARAM_ALPHA, 'unpaid|paid'),
@@ -42,6 +45,12 @@ class get_student_context extends external_api {
                 'due_at' => new external_value(PARAM_INT, 'Due date unix time', VALUE_OPTIONAL),
                 'semester_name' => new external_value(PARAM_TEXT, 'Current semester label', VALUE_OPTIONAL),
                 'published' => new external_value(PARAM_BOOL, 'Published semester fee exists', VALUE_DEFAULT, false),
+            ]),
+            'registration_fee' => new external_single_structure([
+                'paid' => new external_value(PARAM_BOOL, 'Registration fee paid via admissions'),
+                'paid_at' => new external_value(PARAM_INT, 'Paid unix time', VALUE_OPTIONAL),
+                'amount_paid' => new external_value(PARAM_INT, 'Amount paid minor units', VALUE_DEFAULT, 0),
+                'currency' => new external_value(PARAM_ALPHA, 'Currency code', VALUE_DEFAULT, 'KES'),
             ]),
             'access' => new external_single_structure([
                 'allowed' => new external_value(PARAM_BOOL, 'Portal learning access'),

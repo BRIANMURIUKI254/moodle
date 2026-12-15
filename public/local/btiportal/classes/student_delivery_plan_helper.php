@@ -415,17 +415,28 @@ class student_delivery_plan_helper {
         $changed = false;
 
         if ($yearid > 0 && $semid <= 0 && $DB->get_manager()->table_exists('local_btiportal_curriculum_semester')) {
-            $first = $DB->get_records(
-                'local_btiportal_curriculum_semester',
-                ['curriculumyearid' => $yearid],
-                'semesternumber ASC, id ASC',
-                '*',
-                0,
-                1
-            );
-            $row = $first ? reset($first) : false;
+            $row = self::first_curriculum_semester_for_year($yearid);
             if ($row) {
                 $profile['curriculumsemesterid'] = (int)$row->id;
+                $changed = true;
+            }
+        }
+
+        $intake = null;
+        $cohortid = student_intake_helper::resolve_programme_cohort_id($userid, $profile);
+        if ($cohortid > 0) {
+            $intake = programme_cohort_helper::get($cohortid);
+        }
+
+        if ($intake) {
+            if ($ayid <= 0 && (int)($intake['academicyearid'] ?? 0) > 0) {
+                $profile['academicyearid'] = (int)$intake['academicyearid'];
+                $ayid = (int)$profile['academicyearid'];
+                $changed = true;
+            }
+            if ($instsem <= 0 && (int)($intake['semesterid'] ?? 0) > 0) {
+                $profile['semesterid'] = (int)$intake['semesterid'];
+                $instsem = (int)$profile['semesterid'];
                 $changed = true;
             }
         }
@@ -455,6 +466,7 @@ class student_delivery_plan_helper {
         if ($persist && $changed && $userid > 0 && !empty($profile['id'])) {
             $update = (object)[
                 'id' => (int)$profile['id'],
+                'academicyearid' => (int)$profile['academicyearid'],
                 'curriculumsemesterid' => (int)$profile['curriculumsemesterid'],
                 'semesterid' => (int)$profile['semesterid'],
                 'timemodified' => time(),
@@ -464,6 +476,45 @@ class student_delivery_plan_helper {
         }
 
         return $profile;
+    }
+
+    /**
+     * Curriculum semester id for a new registrant (Semester 1 when defined).
+     */
+    public static function initial_curriculum_semester_id(int $curriculumyearid): int {
+        $row = self::first_curriculum_semester_for_year($curriculumyearid);
+        return $row ? (int)$row->id : 0;
+    }
+
+    /**
+     * Prefer curriculum Semester 1 when resolving a missing curriculumsemesterid.
+     */
+    private static function first_curriculum_semester_for_year(int $curriculumyearid): ?\stdClass {
+        global $DB;
+
+        if ($curriculumyearid <= 0) {
+            return null;
+        }
+        $semone = $DB->get_records(
+            'local_btiportal_curriculum_semester',
+            ['curriculumyearid' => $curriculumyearid, 'semesternumber' => 1],
+            'id ASC',
+            '*',
+            0,
+            1
+        );
+        if ($semone) {
+            return reset($semone);
+        }
+        $list = $DB->get_records(
+            'local_btiportal_curriculum_semester',
+            ['curriculumyearid' => $curriculumyearid],
+            'semesternumber ASC, id ASC',
+            '*',
+            0,
+            1
+        );
+        return $list ? reset($list) : null;
     }
 
     public static function plan_structure_keys(): array {

@@ -167,4 +167,86 @@ class admissions_application_helper {
         }
         return ['ok' => true, 'newly_finalized' => !$already, 'application' => $app];
     }
+
+    /**
+     * Registration fee payment summary for the student portal hero (admissions Paystack path).
+     *
+     * @return array{paid:bool,paid_at:?int,amount_paid:int,currency:string}
+     */
+    public static function get_registration_fee_summary_for_user(int $userid): array {
+        global $DB;
+
+        $summary = [
+            'paid' => false,
+            'paid_at' => null,
+            'amount_paid' => 0,
+            'currency' => 'KES',
+        ];
+        if ($userid <= 0) {
+            return $summary;
+        }
+
+        $programmeid = fees_payment_helper::resolve_student_programme_id($userid);
+        $app = self::get_for_user($userid, $programmeid);
+        if (!$app) {
+            $app = self::get_for_user($userid);
+        }
+        if (!$app || (int)$app->registrationpaid !== 1) {
+            return $summary;
+        }
+
+        $summary['paid'] = true;
+        $paidat = (int)$app->registrationpaidat;
+        $summary['paid_at'] = $paidat > 0 ? $paidat : null;
+
+        $amount = 0;
+        $currency = 'KES';
+        if (fees_payment_helper::attempts_table_exists()
+            && admissions_payment_helper::attempt_has_admissions_fields()) {
+            $params = [
+                'userid' => $userid,
+                'ft' => admissions_payment_helper::FEE_REGISTRATION,
+                'status' => fees_payment_helper::STATUS_SUCCESS,
+            ];
+            $where = 'userid = :userid AND feetype = :ft AND status = :status';
+            $ref = trim((string)($app->applicationreference ?? ''));
+            if ($ref !== '') {
+                $where .= ' AND applicationreference = :ref';
+                $params['ref'] = $ref;
+            }
+            $rows = $DB->get_records_select(
+                'local_btiportal_fees_payment_attempt',
+                $where,
+                $params,
+                'timemodified DESC',
+                'amount, currency',
+                0,
+                1
+            );
+            if ($rows) {
+                $attempt = reset($rows);
+                $amount = max(0, (int)$attempt->amount);
+                $currency = strtoupper(trim((string)($attempt->currency ?: 'KES')));
+            }
+        }
+
+        if ($amount <= 0 && $programmeid > 0) {
+            $cohortrowid = (int)($app->assignedcohortid ?? 0);
+            if ($cohortrowid <= 0) {
+                $cohortrowid = (int)($app->requestedcohortid ?? 0);
+            }
+            $resolved = programme_fees_helper::resolve_fee_amount(
+                $programmeid,
+                admissions_payment_helper::FEE_REGISTRATION,
+                $cohortrowid
+            );
+            $amount = max(0, (int)$resolved['amount']);
+            $currency = strtoupper(trim((string)($resolved['currency'] ?: 'KES')));
+        }
+
+        $summary['amount_paid'] = $amount;
+        $summary['currency'] = $currency !== '' ? $currency : 'KES';
+
+        return $summary;
+    }
 }

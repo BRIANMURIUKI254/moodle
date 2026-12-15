@@ -40,6 +40,49 @@ class programme_cohort_helper {
         return $row ? (int)$row->moodlecohortid : 0;
     }
 
+    /**
+     * Ensure the intake row is linked to a Moodle {cohort} (create when missing).
+     *
+     * @return array{ok:bool,moodlecohortid?:int,errors?:list}
+     */
+    public static function ensure_moodle_cohort_linked(int $cohortrowid): array {
+        global $DB, $CFG;
+
+        $intake = self::get($cohortrowid);
+        if (!$intake) {
+            return ['ok' => false, 'errors' => [['field' => 'cohortid', 'message' => 'Intake not found']]];
+        }
+        $linked = (int)($intake['moodlecohortid'] ?? 0);
+        if ($linked > 0 && $DB->record_exists('cohort', ['id' => $linked])) {
+            return ['ok' => true, 'moodlecohortid' => $linked];
+        }
+
+        require_once($CFG->dirroot . '/cohort/lib.php');
+        $programme = $DB->get_record('local_btiportal_programme', ['id' => (int)$intake['programmeid']], 'id,name,code', IGNORE_MISSING);
+        $proglabel = $programme ? trim((string)($programme->name ?: $programme->code)) : ('Programme #' . (int)$intake['programmeid']);
+        $name = trim($proglabel . ' — ' . trim((string)$intake['name']));
+        if ($name === '—' || $name === '') {
+            $name = 'BTI Intake #' . $cohortrowid;
+        }
+        $cohort = (object)[
+            'contextid' => \context_system::instance()->id,
+            'name' => $name,
+            'idnumber' => 'btiportal:intake:' . $cohortrowid,
+            'description' => 'Admissions intake cohort (auto-created by local_btiportal)',
+            'descriptionformat' => FORMAT_HTML,
+            'visible' => 1,
+            'component' => 'local_btiportal',
+            'timecreated' => time(),
+            'timemodified' => time(),
+        ];
+        $newid = cohort_add_cohort($cohort);
+        if (!$newid) {
+            return ['ok' => false, 'errors' => [['field' => 'moodlecohortid', 'message' => 'Could not create Moodle cohort for intake']]];
+        }
+        $DB->set_field('local_btiportal_programme_cohort', 'moodlecohortid', (int)$newid, ['id' => $cohortrowid]);
+        return ['ok' => true, 'moodlecohortid' => (int)$newid];
+    }
+
     /** @return list<array> */
     public static function list_for_programme(int $programmeid, bool $openonly = false): array {
         global $DB;
@@ -193,6 +236,24 @@ class programme_cohort_helper {
 
         $start = self::parse_date((string)($input['startdate'] ?? ''));
         $end = self::parse_date((string)($input['enddate'] ?? ''));
+        $academicyearid = max(0, (int)($input['academicyearid'] ?? 0));
+        $semesterid = max(0, (int)($input['semesterid'] ?? 0));
+        $curriculumid = max(0, (int)($input['curriculumid'] ?? 0));
+
+        $placementerrors = self::validate_intake_placement(
+            $programmeid,
+            $academicyearid,
+            $semesterid,
+            $curriculumid,
+            $start,
+            $end,
+            max(0, (int)($input['registrationfeeamount'] ?? 0)),
+            max(0, (int)($input['initialcoursefeeamount'] ?? 0))
+        );
+        if ($placementerrors !== []) {
+            return ['ok' => false, 'errors' => $placementerrors];
+        }
+
         $now = time();
 
         $row = (object)[
@@ -206,12 +267,12 @@ class programme_cohort_helper {
             'initialcoursefeeamount' => max(0, (int)($input['initialcoursefeeamount'] ?? 0)),
             'paymentarrangement' => trim((string)($input['paymentarrangement'] ?? '')),
             'deliverymode' => trim((string)($input['deliverymode'] ?? '')),
-            'academicyearid' => max(0, (int)($input['academicyearid'] ?? 0)),
-            'semesterid' => max(0, (int)($input['semesterid'] ?? 0)),
+            'academicyearid' => $academicyearid,
+            'semesterid' => $semesterid,
             'timemodified' => $now,
         ];
         if ($DB->get_manager()->field_exists('local_btiportal_programme_cohort', 'curriculumid')) {
-            $row->curriculumid = max(0, (int)($input['curriculumid'] ?? 0));
+            $row->curriculumid = $curriculumid;
         }
 
         if ($id > 0) {
@@ -235,6 +296,85 @@ class programme_cohort_helper {
             return false;
         }
         return $DB->delete_records('local_btiportal_programme_cohort', ['id' => $id, 'programmeid' => $programmeid]);
+    }
+
+    /**
+     * @return list<array{field:string,message:string}>
+     */
+    private static function validate_intake_placement(
+        int $programmeid,
+        int $academicyearid,
+        int $semesterid,
+        int $curriculumid,
+        int $startdate,
+        int $enddate,
+        int $registrationminor,
+        int $initialcourseminor
+    ): array {
+        global $DB;
+
+        $errors = [];
+        if ($startdate > 0 && $enddate > 0 && $startdate >= $enddate) {
+            $errors[] = ['field' => 'enddate', 'message' => 'Intake end date must be after start date'];
+        }
+
+        if ($academicyearid > 0 && $startdate > 0 && $enddate > 0) {
+            $year = academic_calendar_helper::get_year($academicyearid);
+            if (!$year) {
+                $errors[] = ['field' => 'academicyearid', 'message' => 'Academic year not found'];
+            } else if ($startdate < (int)$year['startdate'] || $enddate > (int)$year['enddate']) {
+                $errors[] = [
+                    'field' => 'startdate',
+                    'message' => 'Intake dates must fall within the selected academic year',
+                ];
+            }
+        }
+
+        if ($semesterid > 0 && $startdate > 0 && $enddate > 0) {
+            $semester = academic_calendar_helper::get_semester($semesterid);
+            if (!$semester) {
+                $errors[] = ['field' => 'semesterid', 'message' => 'Institutional semester not found'];
+            } else {
+                if ($academicyearid > 0 && (int)$semester['academicyearid'] !== $academicyearid) {
+                    $errors[] = [
+                        'field' => 'semesterid',
+                        'message' => 'Semester does not belong to the selected academic year',
+                    ];
+                }
+                if ($startdate < (int)$semester['startdate'] || $enddate > (int)$semester['enddate']) {
+                    $errors[] = [
+                        'field' => 'startdate',
+                        'message' => 'Intake dates must fall within the selected institutional semester',
+                    ];
+                }
+            }
+        }
+
+        if ($curriculumid <= 0) {
+            $hascurriculum = $DB->record_exists_select(
+                'local_btiportal_curriculum',
+                'programmeid = ? AND status = ?',
+                [$programmeid, 'active']
+            );
+            if ($hascurriculum) {
+                $errors[] = [
+                    'field' => 'curriculumid',
+                    'message' => 'Select a curriculum for this intake — the programme has an active curriculum',
+                ];
+            }
+        }
+
+        if ($registrationminor <= 0 && $initialcourseminor <= 0) {
+            $progfees = programme_fees_helper::get_programme_fees($programmeid);
+            if ((int)$progfees['registration'] <= 0 && (int)$progfees['initialcourse'] <= 0) {
+                $errors[] = [
+                    'field' => 'registrationfeeamount',
+                    'message' => 'Registration and initial course fees are zero — set programme or intake fees (free intakes are allowed when programme defaults exist)',
+                ];
+            }
+        }
+
+        return $errors;
     }
 
     private static function parse_date(string $ymd): int {
