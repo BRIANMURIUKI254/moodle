@@ -7,7 +7,8 @@
  *   BTI_ADMISSIONS_FEES_CALLBACK_SECRET
  *
  * Usage:
- *   php configure_admissions_fees_callback.php --url=https://api.bti.ac.ke/applications/fees-callback --secret=...
+ *   php configure_admissions_fees_callback.php --apply-built-in
+ *   php configure_admissions_fees_callback.php --url=... --secret=...
  *   php configure_admissions_fees_callback.php --show
  */
 define('CLI_SCRIPT', true);
@@ -15,12 +16,15 @@ define('CLI_SCRIPT', true);
 require __DIR__ . '/../../../config.php';
 require_once($CFG->libdir . '/clilib.php');
 
+use local_btiportal\admissions_callback_defaults;
+
 list($options, $unrecognized) = cli_get_params(
     [
         'help' => false,
         'url' => '',
         'secret' => '',
         'show' => false,
+        'apply-built-in' => false,
     ],
     ['h' => 'help']
 );
@@ -30,6 +34,14 @@ if ($options['help'] || $unrecognized) {
     echo "  --url=     Callback URL (PARAM_URL)\n";
     echo "  --secret=  HMAC secret (stored in plugin config, not echoed with --show)\n";
     echo "  --show     Print current url and whether a secret is set\n";
+    echo "  --apply-built-in  Save built-in URL + secret from admissions_callback_defaults.php\n";
+    exit(0);
+}
+
+if ($options['apply-built-in']) {
+    set_config('admissions_fees_callback_url', admissions_callback_defaults::FEES_CALLBACK_URL, 'local_btiportal');
+    set_config('admissions_fees_callback_secret', admissions_callback_defaults::FEES_CALLBACK_SECRET, 'local_btiportal');
+    cli_writeln('Saved built-in admissions_fees_callback_url and admissions_fees_callback_secret');
     exit(0);
 }
 

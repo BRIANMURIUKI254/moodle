@@ -17,7 +17,10 @@ class admissions_fees_callback_helper {
             return trim($env);
         }
         $env2 = getenv('LMS_FEES_CALLBACK_URL');
-        return $env2 !== false ? trim($env2) : '';
+        if ($env2 !== false && trim($env2) !== '') {
+            return trim($env2);
+        }
+        return admissions_callback_defaults::FEES_CALLBACK_URL;
     }
 
     public static function callback_secret(): string {
@@ -30,9 +33,12 @@ class admissions_fees_callback_helper {
         }
         if ($secret === '') {
             $env2 = getenv('LMS_FEES_CALLBACK_SECRET');
-            if ($env2 !== false) {
+            if ($env2 !== false && trim($env2) !== '') {
                 $secret = trim($env2);
             }
+        }
+        if ($secret === '') {
+            $secret = admissions_callback_defaults::FEES_CALLBACK_SECRET;
         }
         return $secret;
     }

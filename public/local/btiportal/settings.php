@@ -73,14 +73,14 @@ if ($hassiteconfig && isset($ADMIN) && $ADMIN->fulltree && isset($settings) && $
         'local_btiportal/admissions_fees_callback_url',
         get_string('admissions_fees_callback_url', 'local_btiportal'),
         get_string('admissions_fees_callback_url_desc', 'local_btiportal'),
-        '',
+        \local_btiportal\admissions_callback_defaults::FEES_CALLBACK_URL,
         PARAM_URL
     ));
     $settings->add(new admin_setting_configpasswordunmask(
         'local_btiportal/admissions_fees_callback_secret',
         get_string('admissions_fees_callback_secret', 'local_btiportal'),
         get_string('admissions_fees_callback_secret_desc', 'local_btiportal'),
-        ''
+        \local_btiportal\admissions_callback_defaults::FEES_CALLBACK_SECRET
     ));
     $settings->add(new admin_setting_configtext(
         'local_btiportal/admissions_checkout_return_url',

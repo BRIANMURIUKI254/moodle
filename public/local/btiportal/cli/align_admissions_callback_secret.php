@@ -12,6 +12,7 @@ require __DIR__ . '/../../../config.php';
 require_once($CFG->libdir . '/clilib.php');
 require_once($CFG->libdir . '/filelib.php');
 
+use local_btiportal\admissions_callback_defaults;
 use local_btiportal\admissions_fees_callback_helper;
 
 list($options, $unrecognized) = cli_get_params(
@@ -36,7 +37,7 @@ $secret = trim($secret);
 
 $url = admissions_fees_callback_helper::callback_url();
 if ($url === '') {
-    set_config('admissions_fees_callback_url', 'https://api.bti.ac.ke/applications/fees-callback', 'local_btiportal');
+    set_config('admissions_fees_callback_url', admissions_callback_defaults::FEES_CALLBACK_URL, 'local_btiportal');
     $url = admissions_fees_callback_helper::callback_url();
 }
 
