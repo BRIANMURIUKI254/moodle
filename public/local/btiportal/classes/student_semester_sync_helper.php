@@ -85,14 +85,15 @@ class student_semester_sync_helper {
     /**
      * Cron entry — advance all active students whose institutional semester is due.
      *
-     * @return array{checked:int,advanced:int}
+     * @return array{checked:int,advanced:int,failed:int,skipped:int}
      */
     public static function sync_all_due(int $limit = 200): array {
         global $DB;
 
         $now = time();
-        $sql = "SELECT sp.userid
+        $sql = "SELECT sp.userid, sp.id AS profileid
                   FROM {local_btiportal_student_profile} sp
+                  JOIN {user} u ON u.id = sp.userid AND u.deleted = 0
                   JOIN {local_btiportal_semester} s ON s.id = sp.semesterid
                  WHERE sp.academicstatus = 'active'
                    AND sp.semesterid > 0
@@ -105,18 +106,34 @@ class student_semester_sync_helper {
                                AND cur.id <> s.id
                                AND cur.startdate > 0
                                AND cur.startdate <= ?
+                               AND (s.enddate <= 0 OR s.enddate < ? OR cur.startdate >= s.enddate)
                         )
                    )
               ORDER BY sp.userid ASC";
-        $rows = $DB->get_records_sql($sql, [$now, $now], 0, max(1, $limit));
+        $rows = $DB->get_records_sql($sql, [$now, $now, $now], 0, max(1, $limit));
         $advanced = 0;
+        $failed = 0;
+        $skipped = 0;
         foreach ($rows as $row) {
-            $out = self::sync_if_due((int)$row->userid, 0);
-            if (!empty($out['advanced'])) {
-                $advanced++;
+            try {
+                $out = self::sync_if_due((int)$row->userid, 0);
+                if (!empty($out['advanced'])) {
+                    $advanced++;
+                } else {
+                    $skipped++;
+                }
+            } catch (\Throwable $e) {
+                $failed++;
+                mtrace('local_btiportal semester sync: profile id ' . (int)$row->profileid
+                    . ' failed: ' . $e->getMessage());
             }
         }
-        return ['checked' => count($rows), 'advanced' => $advanced];
+        return [
+            'checked' => count($rows),
+            'advanced' => $advanced,
+            'failed' => $failed,
+            'skipped' => $skipped,
+        ];
     }
 
     /**

@@ -22,8 +22,8 @@ class admissions_enrolment_helper {
         }
 
         $link = programme_cohort_helper::ensure_moodle_cohort_linked($cohortrowid);
-        if (!$link['ok']) {
-            return $link;
+        if (empty($link['ok'])) {
+            return ['ok' => false, 'errors' => $link['errors'] ?? []];
         }
         $moodlecohortid = (int)($link['moodlecohortid'] ?? 0);
         if ($moodlecohortid <= 0) {

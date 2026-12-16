@@ -41,7 +41,7 @@ class programme_cohort_helper {
     }
 
     /**
-     * Ensure the intake row is linked to a Moodle {cohort} (create when missing).
+     * Ensure the intake row has a valid Moodle cohort id (reuse or create).
      *
      * @return array{ok:bool,moodlecohortid?:int,errors?:list}
      */
@@ -58,26 +58,24 @@ class programme_cohort_helper {
         }
 
         require_once($CFG->dirroot . '/cohort/lib.php');
-        $systemcontext = \context_system::instance();
-        $idnumber = 'btiportal:intake:' . $cohortrowid;
-        $byidnumber = $DB->get_record('cohort', [
-            'contextid' => $systemcontext->id,
-            'idnumber' => $idnumber,
-        ]);
-        if ($byidnumber) {
-            $reuseid = (int)$byidnumber->id;
+        $existing = self::lookup_intake_moodle_cohort($cohortrowid);
+        if ($existing) {
+            $reuseid = (int)$existing->id;
             $DB->set_field('local_btiportal_programme_cohort', 'moodlecohortid', $reuseid, ['id' => $cohortrowid]);
             return ['ok' => true, 'moodlecohortid' => $reuseid];
         }
+
         $programme = $DB->get_record('local_btiportal_programme', ['id' => (int)$intake['programmeid']], 'id,name,code', IGNORE_MISSING);
         $proglabel = $programme ? trim((string)($programme->name ?: $programme->code)) : ('Programme #' . (int)$intake['programmeid']);
-        $name = trim($proglabel . ' — ' . trim((string)$intake['name']));
-        if ($name === '—' || $name === '') {
-            $name = 'BTI Intake #' . $cohortrowid;
+        $cohortname = trim($proglabel . ' - ' . trim((string)$intake['name']));
+        if ($cohortname === '' || $cohortname === '-') {
+            $cohortname = 'BTI Intake #' . $cohortrowid;
         }
+        $systemcontext = \context_system::instance();
+        $idnumber = 'btiportal:intake:' . $cohortrowid;
         $cohort = (object)[
             'contextid' => $systemcontext->id,
-            'name' => $name,
+            'name' => $cohortname,
             'idnumber' => $idnumber,
             'description' => 'Admissions intake cohort (auto-created by local_btiportal)',
             'descriptionformat' => FORMAT_HTML,
@@ -88,6 +86,12 @@ class programme_cohort_helper {
         ];
         $newid = cohort_add_cohort($cohort);
         if (!$newid) {
+            $existing = self::lookup_intake_moodle_cohort($cohortrowid);
+            if ($existing) {
+                $reuseid = (int)$existing->id;
+                $DB->set_field('local_btiportal_programme_cohort', 'moodlecohortid', $reuseid, ['id' => $cohortrowid]);
+                return ['ok' => true, 'moodlecohortid' => $reuseid];
+            }
             return ['ok' => false, 'errors' => [['field' => 'moodlecohortid', 'message' => 'Could not create Moodle cohort for intake']]];
         }
         $DB->set_field('local_btiportal_programme_cohort', 'moodlecohortid', (int)$newid, ['id' => $cohortrowid]);
@@ -333,6 +337,16 @@ class programme_cohort_helper {
         return $DB->delete_records('local_btiportal_programme_cohort', ['id' => $id, 'programmeid' => $programmeid]);
     }
 
+    private static function lookup_intake_moodle_cohort(int $cohortrowid): ?\stdClass {
+        global $DB;
+        $systemcontext = \context_system::instance();
+        $idnumber = 'btiportal:intake:' . $cohortrowid;
+        $row = $DB->get_record('cohort', [
+            'contextid' => $systemcontext->id,
+            'idnumber' => $idnumber,
+        ]);
+        return $row ?: null;
+    }
     /**
      * @return array{errors:list<array{field:string,message:string}>,warnings:list<array{field:string,message:string}>}
      */
