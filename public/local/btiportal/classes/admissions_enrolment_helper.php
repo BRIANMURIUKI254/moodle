@@ -21,15 +21,14 @@ class admissions_enrolment_helper {
             return ['ok' => false, 'errors' => [['field' => 'cohortid', 'message' => 'Invalid cohort programme']]];
         }
 
-        $moodlecohortid = (int)$cohort['moodlecohortid'];
-        if ($moodlecohortid > 0) {
-            require_once($CFG->dirroot . '/cohort/lib.php');
-            if (!$DB->record_exists('cohort', ['id' => $moodlecohortid])) {
-                return ['ok' => false, 'errors' => [['field' => 'moodlecohortid', 'message' => 'Moodle cohort missing']]];
-            }
-            if (!cohort_is_member($moodlecohortid, $userid)) {
-                cohort_add_member($moodlecohortid, $userid);
-            }
+        $link = programme_cohort_helper::ensure_moodle_cohort_linked($cohortrowid);
+        if (empty($link['ok'])) {
+            return ['ok' => false, 'errors' => $link['errors'] ?? []];
+        }
+        $moodlecohortid = (int)$link['moodlecohortid'];
+        require_once($CFG->dirroot . '/cohort/lib.php');
+        if (!cohort_is_member($moodlecohortid, $userid)) {
+            cohort_add_member($moodlecohortid, $userid);
         }
 
         $profile = student_profile_helper::get_by_userid($userid);

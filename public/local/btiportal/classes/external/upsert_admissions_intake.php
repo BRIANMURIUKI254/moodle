@@ -5,6 +5,7 @@ defined('MOODLE_INTERNAL') || die();
 
 use core_external\external_api;
 use core_external\external_function_parameters;
+use core_external\external_multiple_structure;
 use core_external\external_single_structure;
 use core_external\external_value;
 use local_btiportal\programme_cohort_helper;
@@ -83,13 +84,26 @@ class upsert_admissions_intake extends external_api {
         if (!$result['ok']) {
             throw new \invalid_parameter_exception($result['errors'][0]['message'] ?? 'Could not save intake');
         }
-        return ['ok' => true, 'intakeId' => (int)$result['id']];
+        return [
+            'ok' => true,
+            'intakeId' => (int)$result['id'],
+            'warnings' => $result['warnings'] ?? [],
+        ];
     }
 
     public static function execute_returns(): external_single_structure {
         return new external_single_structure([
             'ok' => new external_value(PARAM_BOOL, 'ok'),
             'intakeId' => new external_value(PARAM_INT, 'intake row id'),
+            'warnings' => new external_multiple_structure(
+                new external_single_structure([
+                    'field' => new external_value(PARAM_TEXT, 'field name'),
+                    'message' => new external_value(PARAM_TEXT, 'warning message'),
+                ]),
+                'Non-blocking intake validation warnings',
+                VALUE_DEFAULT,
+                []
+            ),
         ]);
     }
 }
