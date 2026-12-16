@@ -17,6 +17,8 @@ class sync_student_semesters extends scheduled_task {
     public function execute() {
         $result = student_semester_sync_helper::sync_all_due(500);
         mtrace('local_btiportal semester sync: checked=' . $result['checked']
-            . ' advanced=' . $result['advanced']);
+            . ' advanced=' . $result['advanced']
+            . ' failed=' . $result['failed']
+            . ' skipped=' . $result['skipped']);
     }
 }
