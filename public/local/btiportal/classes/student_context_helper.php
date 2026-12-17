@@ -44,7 +44,7 @@ class student_context_helper {
 
         $hasprofile = $raw && (int)($raw['id'] ?? 0) > 0;
 
-        return [
+        $context = [
             'has_academic_profile' => $hasprofile,
             'profile' => $profile,
             'fees' => [
@@ -69,6 +69,17 @@ class student_context_helper {
                 'reason' => $reason,
             ],
         ];
+
+        try {
+            $intake = intake_display_helper::for_user($userid);
+            if (is_array($intake)) {
+                $context['intake'] = $intake;
+            }
+        } catch (\Throwable $e) {
+            debugging($e->getMessage());
+        }
+
+        return $context;
     }
 
     /**

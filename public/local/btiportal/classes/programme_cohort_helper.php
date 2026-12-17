@@ -57,45 +57,70 @@ class programme_cohort_helper {
             return ['ok' => true, 'moodlecohortid' => $linked];
         }
 
-        require_once($CFG->dirroot . '/cohort/lib.php');
-        $existing = self::lookup_intake_moodle_cohort($cohortrowid);
-        if ($existing) {
-            $reuseid = (int)$existing->id;
-            $DB->set_field('local_btiportal_programme_cohort', 'moodlecohortid', $reuseid, ['id' => $cohortrowid]);
-            return ['ok' => true, 'moodlecohortid' => $reuseid];
+        $lockfactory = \core\lock\lock_config::get_lock_factory('local_btiportal_intake_cohort');
+        $lock = $lockfactory->get_lock('intake_' . $cohortrowid, 30);
+        if (!$lock) {
+            return [
+                'ok' => false,
+                'errors' => [[
+                    'field' => 'moodlecohortid',
+                    'message' => 'Another process is linking this intake to a Moodle cohort; try again shortly.',
+                ]],
+            ];
         }
 
-        $programme = $DB->get_record('local_btiportal_programme', ['id' => (int)$intake['programmeid']], 'id,name,code', IGNORE_MISSING);
-        $proglabel = $programme ? trim((string)($programme->name ?: $programme->code)) : ('Programme #' . (int)$intake['programmeid']);
-        $cohortname = trim($proglabel . ' - ' . trim((string)$intake['name']));
-        if ($cohortname === '' || $cohortname === '-') {
-            $cohortname = 'BTI Intake #' . $cohortrowid;
-        }
-        $systemcontext = \context_system::instance();
-        $idnumber = 'btiportal:intake:' . $cohortrowid;
-        $cohort = (object)[
-            'contextid' => $systemcontext->id,
-            'name' => $cohortname,
-            'idnumber' => $idnumber,
-            'description' => 'Admissions intake cohort (auto-created by local_btiportal)',
-            'descriptionformat' => FORMAT_HTML,
-            'visible' => 1,
-            'component' => 'local_btiportal',
-            'timecreated' => time(),
-            'timemodified' => time(),
-        ];
-        $newid = cohort_add_cohort($cohort);
-        if (!$newid) {
+        try {
+            $intake = self::get($cohortrowid);
+            if (!$intake) {
+                return ['ok' => false, 'errors' => [['field' => 'cohortid', 'message' => 'Intake not found']]];
+            }
+            $linked = (int)($intake['moodlecohortid'] ?? 0);
+            if ($linked > 0 && $DB->record_exists('cohort', ['id' => $linked])) {
+                return ['ok' => true, 'moodlecohortid' => $linked];
+            }
+
+            require_once($CFG->dirroot . '/cohort/lib.php');
             $existing = self::lookup_intake_moodle_cohort($cohortrowid);
             if ($existing) {
                 $reuseid = (int)$existing->id;
                 $DB->set_field('local_btiportal_programme_cohort', 'moodlecohortid', $reuseid, ['id' => $cohortrowid]);
                 return ['ok' => true, 'moodlecohortid' => $reuseid];
             }
-            return ['ok' => false, 'errors' => [['field' => 'moodlecohortid', 'message' => 'Could not create Moodle cohort for intake']]];
+
+            $programme = $DB->get_record('local_btiportal_programme', ['id' => (int)$intake['programmeid']], 'id,name,code', IGNORE_MISSING);
+            $proglabel = $programme ? trim((string)($programme->name ?: $programme->code)) : ('Programme #' . (int)$intake['programmeid']);
+            $cohortname = trim($proglabel . ' - ' . trim((string)$intake['name']));
+            if ($cohortname === '' || $cohortname === '-') {
+                $cohortname = 'BTI Intake #' . $cohortrowid;
+            }
+            $systemcontext = \context_system::instance();
+            $idnumber = 'btiportal:intake:' . $cohortrowid;
+            $cohort = (object)[
+                'contextid' => $systemcontext->id,
+                'name' => $cohortname,
+                'idnumber' => $idnumber,
+                'description' => 'Admissions intake cohort (auto-created by local_btiportal)',
+                'descriptionformat' => FORMAT_HTML,
+                'visible' => 1,
+                'component' => 'local_btiportal',
+                'timecreated' => time(),
+                'timemodified' => time(),
+            ];
+            $newid = cohort_add_cohort($cohort);
+            if (!$newid) {
+                $existing = self::lookup_intake_moodle_cohort($cohortrowid);
+                if ($existing) {
+                    $reuseid = (int)$existing->id;
+                    $DB->set_field('local_btiportal_programme_cohort', 'moodlecohortid', $reuseid, ['id' => $cohortrowid]);
+                    return ['ok' => true, 'moodlecohortid' => $reuseid];
+                }
+                return ['ok' => false, 'errors' => [['field' => 'moodlecohortid', 'message' => 'Could not create Moodle cohort for intake']]];
+            }
+            $DB->set_field('local_btiportal_programme_cohort', 'moodlecohortid', (int)$newid, ['id' => $cohortrowid]);
+            return ['ok' => true, 'moodlecohortid' => (int)$newid];
+        } finally {
+            $lock->release();
         }
-        $DB->set_field('local_btiportal_programme_cohort', 'moodlecohortid', (int)$newid, ['id' => $cohortrowid]);
-        return ['ok' => true, 'moodlecohortid' => (int)$newid];
     }
 
     /** @return list<array> */
@@ -256,6 +281,7 @@ class programme_cohort_helper {
         $curriculumid = max(0, (int)($input['curriculumid'] ?? 0));
         $registrationminor = max(0, (int)($input['registrationfeeamount'] ?? 0));
         $initialcourseminor = max(0, (int)($input['initialcoursefeeamount'] ?? 0));
+        $moodlecohortid = max(0, (int)($input['moodlecohortid'] ?? 0));
 
         $existingforvalidation = null;
         if ($id > 0) {
@@ -265,6 +291,14 @@ class programme_cohort_helper {
             ]);
             if (!$existingforvalidation) {
                 return ['ok' => false, 'errors' => [['field' => 'id', 'message' => 'Intake not found']]];
+            }
+            if (!array_key_exists('curriculumid', $input)) {
+                if ($DB->get_manager()->field_exists('local_btiportal_programme_cohort', 'curriculumid')) {
+                    $curriculumid = max(0, (int)($existingforvalidation->curriculumid ?? 0));
+                }
+            }
+            if ($moodlecohortid <= 0 && (int)($existingforvalidation->moodlecohortid ?? 0) > 0) {
+                $moodlecohortid = (int)$existingforvalidation->moodlecohortid;
             }
         }
 
@@ -301,7 +335,7 @@ class programme_cohort_helper {
 
         $row = (object)[
             'programmeid' => $programmeid,
-            'moodlecohortid' => max(0, (int)($input['moodlecohortid'] ?? 0)),
+            'moodlecohortid' => $moodlecohortid,
             'name' => $name,
             'startdate' => $start,
             'enddate' => $end,
@@ -375,12 +409,13 @@ class programme_cohort_helper {
             } else {
                 $ys = (int)$year['startdate'];
                 $ye = (int)$year['enddate'];
-                if ($startdate < $ys || $startdate > $ye) {
+                $startoutofyear = ($ys > 0 && $startdate < $ys) || ($ye > 0 && $startdate > $ye);
+                if ($startoutofyear) {
                     $errors[] = [
                         'field' => 'startdate',
                         'message' => 'Intake start date must fall within the selected academic year',
                     ];
-                } else if ($enddate > 0 && $enddate > $ye) {
+                } else if ($enddate > 0 && $ye > 0 && $enddate > $ye) {
                     $warnings[] = [
                         'field' => 'enddate',
                         'message' => 'Intake end date extends past the selected academic year',
@@ -402,12 +437,13 @@ class programme_cohort_helper {
                 } else {
                     $ss = (int)$semester['startdate'];
                     $se = (int)$semester['enddate'];
-                    if ($startdate < $ss || $startdate > $se) {
+                    $startoutofsemester = ($ss > 0 && $startdate < $ss) || ($se > 0 && $startdate > $se);
+                    if ($startoutofsemester) {
                         $errors[] = [
                             'field' => 'startdate',
                             'message' => 'Intake start date must fall within the selected institutional semester',
                         ];
-                    } else if ($enddate > 0 && $enddate > $se) {
+                    } else if ($enddate > 0 && $se > 0 && $enddate > $se) {
                         $warnings[] = [
                             'field' => 'enddate',
                             'message' => 'Intake end date extends past the selected institutional semester',
