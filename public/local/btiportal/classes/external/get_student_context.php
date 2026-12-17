@@ -56,6 +56,18 @@ class get_student_context extends external_api {
                 'allowed' => new external_value(PARAM_BOOL, 'Portal learning access'),
                 'reason' => new external_value(PARAM_ALPHANUMEXT, 'FEES_UNPAID|null', VALUE_OPTIONAL),
             ]),
+            'intake' => new external_single_structure([
+                'id' => new external_value(PARAM_INT, 'Intake row id', VALUE_OPTIONAL),
+                'name' => new external_value(PARAM_TEXT, 'Intake name', VALUE_OPTIONAL),
+                'startdate' => new external_value(PARAM_INT, 'Class start unix', VALUE_OPTIONAL),
+                'enddate' => new external_value(PARAM_INT, 'Intake end unix', VALUE_OPTIONAL),
+                'academicyearid' => new external_value(PARAM_INT, 'Academic year id', VALUE_OPTIONAL),
+                'academicyearname' => new external_value(PARAM_TEXT, 'Academic year label', VALUE_OPTIONAL),
+                'year_of_study' => new external_value(PARAM_TEXT, 'Year of study', VALUE_OPTIONAL),
+                'curriculum_semester' => new external_value(PARAM_TEXT, 'Curriculum semester label', VALUE_OPTIONAL),
+                'status' => new external_value(PARAM_ALPHANUMEXT, 'upcoming|in_progress|ended', VALUE_OPTIONAL),
+                'days_until_start' => new external_value(PARAM_INT, 'Days until class start', VALUE_OPTIONAL),
+            ], 'Assigned intake summary', VALUE_OPTIONAL),
         ]);
     }
 }
