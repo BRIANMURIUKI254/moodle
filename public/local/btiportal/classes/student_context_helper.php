@@ -47,6 +47,9 @@ class student_context_helper {
         if (!$application) {
             $application = admissions_application_helper::get_for_user($userid);
         }
+        if ($feeprogrammeid <= 0 && $application) {
+            $feeprogrammeid = (int)$application->programmeid;
+        }
         $feeintakeid = (int)($application->assignedcohortid ?? 0);
         if ($feeintakeid <= 0) {
             $feeintakeid = (int)($application->requestedcohortid ?? 0);
