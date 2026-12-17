@@ -56,6 +56,7 @@ class get_student_context extends external_api {
                 'amount' => new external_value(PARAM_INT, 'Initial course fee amount in minor units'),
                 'paid_amount' => new external_value(PARAM_INT, 'Verified payments in minor units'),
                 'balance' => new external_value(PARAM_INT, 'Remaining balance in minor units'),
+                'paid' => new external_value(PARAM_BOOL, 'Server-confirmed initial course fee paid'),
                 'currency' => new external_value(PARAM_ALPHA, 'Currency code'),
                 'paid_at' => new external_value(PARAM_INT, 'Latest verified payment time', VALUE_OPTIONAL),
             ]),

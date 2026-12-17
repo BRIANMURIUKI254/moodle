@@ -92,6 +92,8 @@ class student_context_helper {
                 $courseamount = (int)$presented['amount'];
             }
         }
+        $coursepaidflag = $application && (int)($application->coursepaid ?? 0) === 1;
+        $courseispaid = $coursepaidflag || ($courseamount > 0 && $coursepaid >= $courseamount);
 
         $hasprofile = $raw && (int)($raw['id'] ?? 0) > 0;
 
@@ -118,7 +120,8 @@ class student_context_helper {
             'initial_course_fee' => [
                 'amount' => $courseamount,
                 'paid_amount' => $coursepaid,
-                'balance' => max(0, $courseamount - $coursepaid),
+                'balance' => $courseispaid ? 0 : max(0, $courseamount - $coursepaid),
+                'paid' => $courseispaid,
                 'currency' => $coursecurrency,
                 'paid_at' => $courseattempt ? (int)$courseattempt->timemodified : null,
             ],
