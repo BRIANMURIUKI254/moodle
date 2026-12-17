@@ -40,7 +40,7 @@ class student_context_helper {
             $reason = 'FEES_UNPAID';
         }
 
-        return [
+        $context = [
             'profile' => $profile,
             'fees' => [
                 'status' => $fees['status'],
@@ -58,6 +58,13 @@ class student_context_helper {
                 'reason' => $reason,
             ],
         ];
+
+        $intake = intake_display_helper::for_user($userid);
+        if (is_array($intake)) {
+            $context['intake'] = $intake;
+        }
+
+        return $context;
     }
 
     /**
