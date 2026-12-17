@@ -52,6 +52,10 @@ class get_student_context extends external_api {
                 'amount_paid' => new external_value(PARAM_INT, 'Amount paid minor units', VALUE_DEFAULT, 0),
                 'currency' => new external_value(PARAM_ALPHA, 'Currency code', VALUE_DEFAULT, 'KES'),
             ]),
+            'initial_course_fee' => new external_single_structure([
+                'amount' => new external_value(PARAM_INT, 'Initial course fee amount in minor units'),
+                'currency' => new external_value(PARAM_ALPHA, 'Currency code'),
+            ]),
             'access' => new external_single_structure([
                 'allowed' => new external_value(PARAM_BOOL, 'Portal learning access'),
                 'reason' => new external_value(PARAM_ALPHANUMEXT, 'FEES_UNPAID|null', VALUE_OPTIONAL),

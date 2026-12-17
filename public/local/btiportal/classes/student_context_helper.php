@@ -41,6 +41,23 @@ class student_context_helper {
         }
 
         $registrationfee = admissions_application_helper::get_registration_fee_summary_for_user($userid);
+        $initialcoursefee = ['amount' => 0, 'currency' => 'KES'];
+        $feeprogrammeid = fees_payment_helper::resolve_student_programme_id($userid);
+        $application = admissions_application_helper::get_for_user($userid, $feeprogrammeid);
+        if (!$application) {
+            $application = admissions_application_helper::get_for_user($userid);
+        }
+        $feeintakeid = (int)($application->assignedcohortid ?? 0);
+        if ($feeintakeid <= 0) {
+            $feeintakeid = (int)($application->requestedcohortid ?? 0);
+        }
+        if ($feeprogrammeid > 0) {
+            $initialcoursefee = programme_fees_helper::resolve_fee_amount(
+                $feeprogrammeid,
+                admissions_payment_helper::FEE_COURSE,
+                $feeintakeid
+            );
+        }
 
         $hasprofile = $raw && (int)($raw['id'] ?? 0) > 0;
 
@@ -63,6 +80,10 @@ class student_context_helper {
                 'paid_at' => !empty($registrationfee['paid_at']) ? (int)$registrationfee['paid_at'] : null,
                 'amount_paid' => max(0, (int)$registrationfee['amount_paid']),
                 'currency' => (string)($registrationfee['currency'] ?: 'KES'),
+            ],
+            'initial_course_fee' => [
+                'amount' => max(0, (int)$initialcoursefee['amount']),
+                'currency' => (string)($initialcoursefee['currency'] ?: 'KES'),
             ],
             'access' => [
                 'allowed' => $allowed ? true : false,
