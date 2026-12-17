@@ -402,20 +402,20 @@ class programme_cohort_helper {
             $errors[] = ['field' => 'enddate', 'message' => 'Intake end date must be after start date'];
         }
 
-        if ($academicyearid > 0 && $startdate > 0) {
+        if ($academicyearid > 0) {
             $year = academic_calendar_helper::get_year($academicyearid);
             if (!$year) {
                 $errors[] = ['field' => 'academicyearid', 'message' => 'Academic year not found'];
             } else {
-                $ys = (int)$year['startdate'];
                 $ye = (int)$year['enddate'];
-                $startoutofyear = ($ys > 0 && $startdate < $ys) || ($ye > 0 && $startdate > $ye);
-                if ($startoutofyear) {
+                // An intake may open before the academic year begins.
+                if ($startdate > 0 && $ye > 0 && $startdate > $ye) {
                     $errors[] = [
                         'field' => 'startdate',
-                        'message' => 'Intake start date must fall within the selected academic year',
+                        'message' => 'Intake start date cannot be after the selected academic year ends',
                     ];
-                } else if ($enddate > 0 && $ye > 0 && $enddate > $ye) {
+                }
+                if ($enddate > 0 && $ye > 0 && $enddate > $ye) {
                     $warnings[] = [
                         'field' => 'enddate',
                         'message' => 'Intake end date extends past the selected academic year',
@@ -424,7 +424,7 @@ class programme_cohort_helper {
             }
         }
 
-        if ($semesterid > 0 && $startdate > 0) {
+        if ($semesterid > 0) {
             $semester = academic_calendar_helper::get_semester($semesterid);
             if (!$semester) {
                 $errors[] = ['field' => 'semesterid', 'message' => 'Institutional semester not found'];
@@ -435,15 +435,15 @@ class programme_cohort_helper {
                         'message' => 'Semester does not belong to the selected academic year',
                     ];
                 } else {
-                    $ss = (int)$semester['startdate'];
                     $se = (int)$semester['enddate'];
-                    $startoutofsemester = ($ss > 0 && $startdate < $ss) || ($se > 0 && $startdate > $se);
-                    if ($startoutofsemester) {
+                    // Intake registration may open before its semester starts.
+                    if ($startdate > 0 && $se > 0 && $startdate > $se) {
                         $errors[] = [
                             'field' => 'startdate',
-                            'message' => 'Intake start date must fall within the selected institutional semester',
+                            'message' => 'Intake start date cannot be after the selected institutional semester ends',
                         ];
-                    } else if ($enddate > 0 && $se > 0 && $enddate > $se) {
+                    }
+                    if ($enddate > 0 && $se > 0 && $enddate > $se) {
                         $warnings[] = [
                             'field' => 'enddate',
                             'message' => 'Intake end date extends past the selected institutional semester',
