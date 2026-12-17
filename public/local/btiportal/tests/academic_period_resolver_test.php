@@ -7,6 +7,8 @@ use local_btiportal\curriculum_structure_helper;
 use local_btiportal\curriculum_unit_helper;
 use local_btiportal\fees_payment_helper;
 use local_btiportal\intake_display_helper;
+use local_btiportal\intake_period_helper;
+use local_btiportal\programme_cohort_helper;
 use local_btiportal\student_profile_helper;
 use local_btiportal\student_context_helper;
 use local_btiportal\student_semester_sync_helper;
@@ -76,6 +78,61 @@ final class local_btiportal_academic_period_resolver_test extends advanced_testc
         $period = academic_period_resolver::for_student($ids['januaryuser'], $now);
         $this->assertFalse($period['ready']);
         $this->assertSame('schedule_not_set', $period['status']);
+    }
+
+    public function test_intake_create_and_update_generate_semester_dates_in_nairobi_timezone(): void {
+        global $DB;
+        $now = time();
+        $ids = $this->create_period_fixtures($now);
+        $start = (new DateTimeImmutable('2027-01-01 00:00:00', new DateTimeZone('Africa/Nairobi')))->getTimestamp();
+        $end = (new DateTimeImmutable('2027-04-30 00:00:00', new DateTimeZone('Africa/Nairobi')))->getTimestamp();
+        $DB->set_field('local_btiportal_semester', 'startdate', $start, ['id' => $ids['sem1']]);
+        $DB->set_field('local_btiportal_semester', 'enddate', $end, ['id' => $ids['sem1']]);
+
+        $saved = programme_cohort_helper::save_intake([
+            'programmeid' => $ids['programmeid'],
+            'name' => 'Generated schedule test',
+            'status' => 'open',
+            'startdate' => '2027-01-01',
+            'enddate' => '2027-12-31',
+            'academicyearid' => $ids['year27'],
+            'semesterid' => $ids['sem1'],
+            'curriculumid' => $ids['curriculumid'],
+            'registrationfeeamount' => 100,
+            'initialcoursefeeamount' => 200,
+        ]);
+        $this->assertTrue($saved['ok']);
+        $intakeid = (int)$saved['id'];
+        $period = $DB->get_record('local_btiportal_intake_period', [
+            'programmecohortid' => $intakeid, 'yearofstudy' => 1, 'semestersequence' => 1,
+        ], '*', MUST_EXIST);
+        $this->assertSame($start, (int)$period->startdate);
+        $this->assertSame($end, (int)$period->enddate);
+        $this->assertSame('generated', $period->source);
+        $this->assertSame('2027-01-01', (new DateTimeImmutable('@' . $period->startdate))
+            ->setTimezone(new DateTimeZone('Africa/Nairobi'))->format('Y-m-d'));
+
+        $saved = programme_cohort_helper::save_intake([
+            'id' => $intakeid,
+            'programmeid' => $ids['programmeid'],
+            'name' => 'Generated schedule test updated',
+            'status' => 'open',
+            'startdate' => '2027-01-01',
+            'enddate' => '2027-12-31',
+            'academicyearid' => $ids['year27'],
+            'semesterid' => $ids['sem1'],
+            'curriculumid' => $ids['curriculumid'],
+            'registrationfeeamount' => 100,
+            'initialcoursefeeamount' => 200,
+        ]);
+        $this->assertTrue($saved['ok']);
+        $this->assertSame(1, $DB->count_records('local_btiportal_intake_period', [
+            'programmecohortid' => $intakeid, 'yearofstudy' => 1, 'semestersequence' => 1,
+        ]));
+        $period = $DB->get_record('local_btiportal_intake_period', [
+            'programmecohortid' => $intakeid, 'yearofstudy' => 1, 'semestersequence' => 1,
+        ], '*', MUST_EXIST);
+        $this->assertSame($start, (int)$period->startdate);
     }
 
     public function test_between_semesters_uses_the_next_scheduled_period_and_holds_at_a_missing_date(): void {

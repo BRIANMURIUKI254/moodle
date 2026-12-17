@@ -75,8 +75,8 @@ class intake_period_helper {
             'semestersequence' => 1,
             'academicyearid' => (int)$year['id'],
             'semesterid' => (int)$semester['id'],
-            'startdate' => gmdate('Y-m-d', (int)$semester['startdate']),
-            'enddate' => gmdate('Y-m-d', (int)$semester['enddate']),
+            'startdate' => self::date_label((int)$semester['startdate']),
+            'enddate' => self::date_label((int)$semester['enddate']),
             'source' => 'generated',
         ])['ok'];
     }
@@ -166,5 +166,11 @@ class intake_period_helper {
         }
         $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $value, new \DateTimeZone('Africa/Nairobi'));
         return $date && $date->format('Y-m-d') === $value ? $date->getTimestamp() : 0;
+    }
+
+    private static function date_label(int $timestamp): string {
+        return (new \DateTimeImmutable('@' . $timestamp))
+            ->setTimezone(new \DateTimeZone('Africa/Nairobi'))
+            ->format('Y-m-d');
     }
 }
