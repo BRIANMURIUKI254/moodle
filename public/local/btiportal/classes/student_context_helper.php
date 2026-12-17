@@ -58,6 +58,37 @@ class student_context_helper {
                 $feeintakeid
             );
         }
+        $coursepaid = 0;
+        $coursecurrency = (string)($initialcoursefee['currency'] ?: 'KES');
+        $courseattempt = null;
+        if ($application && fees_payment_helper::attempts_table_exists()
+            && admissions_payment_helper::attempt_has_admissions_fields()) {
+            $params = [
+                'userid' => $userid,
+                'ref' => (string)$application->applicationreference,
+                'ft' => admissions_payment_helper::FEE_COURSE,
+                'success' => fees_payment_helper::STATUS_SUCCESS,
+            ];
+            $courseattempts = $DB->get_records_select(
+                'local_btiportal_fees_payment_attempt',
+                'userid = :userid AND applicationreference = :ref AND feetype = :ft AND status = :success',
+                $params,
+                'timemodified ASC',
+                'id, amount, currency'
+            );
+            foreach ($courseattempts as $attempt) {
+                $coursepaid += max(0, (int)$attempt->amount);
+                $coursecurrency = strtoupper(trim((string)($attempt->currency ?: $coursecurrency)));
+                $courseattempt = $attempt;
+            }
+        }
+        $courseamount = max(0, (int)$initialcoursefee['amount']);
+        if ($coursepaid > 0 && $coursecurrency !== (string)$initialcoursefee['currency']) {
+            $presented = fees_fx_helper::present_minor($courseamount, (string)$initialcoursefee['currency']);
+            if (!empty($presented['ok'])) {
+                $courseamount = (int)$presented['amount'];
+            }
+        }
 
         $hasprofile = $raw && (int)($raw['id'] ?? 0) > 0;
 
@@ -82,8 +113,11 @@ class student_context_helper {
                 'currency' => (string)($registrationfee['currency'] ?: 'KES'),
             ],
             'initial_course_fee' => [
-                'amount' => max(0, (int)$initialcoursefee['amount']),
-                'currency' => (string)($initialcoursefee['currency'] ?: 'KES'),
+                'amount' => $courseamount,
+                'paid_amount' => $coursepaid,
+                'balance' => max(0, $courseamount - $coursepaid),
+                'currency' => $coursecurrency,
+                'paid_at' => $courseattempt ? (int)$courseattempt->timemodified : null,
             ],
             'access' => [
                 'allowed' => $allowed ? true : false,
