@@ -178,6 +178,7 @@ class get_my_student_workspace extends external_api {
             ),
             'academicyearid' => new external_value(PARAM_INT, 'academicyearid'),
             'semesterid' => new external_value(PARAM_INT, 'semesterid'),
+            'currentperiod' => new external_single_structure(student_portal_helper::current_period_structure_keys()),
             'academicyears' => new external_multiple_structure(
                 new external_single_structure(student_portal_helper::period_structure_keys())
             ),

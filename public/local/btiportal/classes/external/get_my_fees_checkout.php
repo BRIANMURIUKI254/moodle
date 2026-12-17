@@ -87,9 +87,19 @@ class get_my_fees_checkout extends external_api {
             'paystack_inline_ready' => new external_value(PARAM_BOOL, 'Popup checkout ready'),
             'first_time_payer' => new external_value(PARAM_BOOL, 'No prior semester tuition paid'),
             'current_period' => new external_single_structure([
-                'academicyearid' => new external_value(PARAM_INT, 'Profile academic year id'),
-                'semesterid' => new external_value(PARAM_INT, 'Profile semester id'),
-            ], 'Student profile period', VALUE_OPTIONAL),
+                'ready' => new external_value(PARAM_BOOL, 'A schedule or override is available'),
+                'intakeid' => new external_value(PARAM_INT, 'Intake ID'),
+                'yearofstudy' => new external_value(PARAM_INT, 'Year of study'),
+                'semestersequence' => new external_value(PARAM_INT, 'Semester sequence'),
+                'academicyearid' => new external_value(PARAM_INT, 'Resolved academic year id'),
+                'academicyearname' => new external_value(PARAM_TEXT, 'Resolved academic year label'),
+                'semesterid' => new external_value(PARAM_INT, 'Resolved institutional semester id'),
+                'semestername' => new external_value(PARAM_TEXT, 'Resolved semester label'),
+                'startdate' => new external_value(PARAM_INT, 'Resolved semester start'),
+                'enddate' => new external_value(PARAM_INT, 'Resolved semester end'),
+                'source' => new external_value(PARAM_ALPHANUMEXT, 'automatic or override scope'),
+                'status' => new external_value(PARAM_ALPHANUMEXT, 'Academic period state'),
+            ], 'Resolved student academic period'),
         ]);
     }
 }

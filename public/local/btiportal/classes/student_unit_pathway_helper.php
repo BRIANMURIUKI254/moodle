@@ -32,22 +32,13 @@ class student_unit_pathway_helper {
 
         $profile = student_delivery_plan_helper::resolve_placement_gaps($profile, false);
         $curriculumid = (int)$profile['curriculumid'];
-        $yearid = (int)($profile['curriculumyearid'] ?? 0);
-        $semid = (int)($profile['curriculumsemesterid'] ?? 0);
-
-        $yearnumber = 0;
-        $semesternumber = 0;
+        $period = academic_period_resolver::for_student($userid);
+        if (empty($period['ready'])) {
+            return $empty;
+        }
+        $yearnumber = (int)$period['yearofstudy'];
+        $semesternumber = (int)$period['semestersequence'];
         global $DB;
-        if ($yearid > 0) {
-            $yearnumber = (int)$DB->get_field('local_btiportal_curriculum_year', 'yearnumber', ['id' => $yearid]);
-        }
-        if ($semid > 0) {
-            $semesternumber = (int)$DB->get_field(
-                'local_btiportal_curriculum_semester',
-                'semesternumber',
-                ['id' => $semid]
-            );
-        }
 
         $tree = curriculum_delivery_helper::get_curriculum_delivery($curriculumid);
         if (empty($tree['ok']) || empty($tree['record']['years'])) {

@@ -36,13 +36,15 @@ class intake_display_helper {
             $yearofstudy = (string)$enriched['curriculumyearlabel'];
         }
 
-        $curriculumsemesterlabel = self::curriculum_semester_label($profile);
-        $startdate = self::resolve_class_startdate($intake);
-        $academicyear = self::resolve_academic_year($intake, $startdate);
+        $period = academic_period_resolver::for_student($userid);
+        $curriculumsemesterlabel = !empty($period['ready']) ? (string)$period['semestername'] : 'Schedule not set';
+        $yearofstudy = !empty($period['ready']) ? (string)$period['yearofstudy'] : 'Schedule not set';
+        $startdate = !empty($period['ready']) ? (int)$period['startdate'] : 0;
+        $academicyearname = !empty($period['ready']) ? (string)$period['academicyearname'] : 'Schedule not set';
 
         $now = time();
         $enddate = (int)($intake['enddate'] ?? 0);
-        $status = self::resolve_status($now, $startdate, $enddate);
+        $status = (string)($period['status'] ?? 'schedule_not_set');
         $daysuntilstart = null;
         if ($startdate > 0 && $now < $startdate) {
             $daysuntilstart = self::calendar_days_until_start($now, $startdate);
@@ -53,12 +55,14 @@ class intake_display_helper {
             'name' => (string)$intake['name'],
             'startdate' => $startdate > 0 ? $startdate : null,
             'enddate' => $enddate > 0 ? $enddate : null,
-            'academicyearid' => $academicyear ? (int)$academicyear['id'] : null,
-            'academicyearname' => $academicyear ? (string)$academicyear['name'] : null,
+            'academicyearid' => !empty($period['academicyearid']) ? (int)$period['academicyearid'] : null,
+            'academicyearname' => $academicyearname,
             'year_of_study' => $yearofstudy,
             'curriculum_semester' => $curriculumsemesterlabel,
             'status' => $status,
             'days_until_start' => $daysuntilstart,
+            'semester_startdate' => $startdate > 0 ? $startdate : null,
+            'period_source' => (string)($period['source'] ?? 'automatic'),
         ];
     }
 

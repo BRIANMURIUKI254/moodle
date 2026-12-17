@@ -112,12 +112,10 @@ class student_context_helper {
             $forlabels = student_intake_helper::merge_intake_into_placement($forlabels, $cohortid);
         }
         $enriched = student_portal_helper::enrich_profile($forlabels);
-        $year = null;
-        if (!empty($enriched['yearofstudy']) && (int)$enriched['yearofstudy'] > 0) {
-            $year = (string)(int)$enriched['yearofstudy'];
-        } else if (!empty($enriched['curriculumyearlabel'])) {
-            $year = (string)$enriched['curriculumyearlabel'];
-        }
+        $period = academic_period_resolver::for_student((int)($raw['userid'] ?? 0));
+        $year = !empty($period['ready'])
+            ? (string)(int)$period['yearofstudy']
+            : 'Schedule not set';
 
         $advisor = null;
         $advisorid = (int)($enriched['advisoruserid'] ?? 0);
@@ -135,8 +133,12 @@ class student_context_helper {
             'school' => self::null_if_empty($enriched['schoolname'] ?? $enriched['schoolcode'] ?? ''),
             'department' => self::null_if_empty($enriched['departmentname'] ?? $enriched['departmentcode'] ?? ''),
             'year_of_study' => $year,
-            'academic_year' => self::null_if_empty($enriched['academicyearname'] ?? ''),
-            'semester' => self::null_if_empty($enriched['semestername'] ?? $enriched['curriculumsemesterlabel'] ?? ''),
+            'academic_year' => !empty($period['ready'])
+                ? self::null_if_empty((string)$period['academicyearname'])
+                : 'Schedule not set',
+            'semester' => !empty($period['ready'])
+                ? self::null_if_empty((string)$period['semestername'])
+                : 'Schedule not set',
             'advisor' => $advisor,
             'admission_status' => $admissionstatus !== '' ? $admissionstatus : null,
             'academic_status' => $academicstatus !== '' ? $academicstatus : null,

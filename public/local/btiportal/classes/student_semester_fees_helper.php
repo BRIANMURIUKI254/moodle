@@ -19,33 +19,17 @@ class student_semester_fees_helper {
      * @return array{programmeid:int,academicyearid:int,semesterid:int}|null
      */
     public static function resolve_current_period(int $userid): ?array {
-        global $DB;
-
         $raw = student_profile_helper::get_by_userid($userid);
         $programmeid = $raw ? (int)($raw['programmeid'] ?? 0) : 0;
-        if ($programmeid <= 0) {
+        $resolved = academic_period_resolver::for_student($userid);
+        if ($programmeid <= 0 || empty($resolved['ready'])
+            || (int)$resolved['academicyearid'] <= 0 || (int)$resolved['semesterid'] <= 0) {
             return null;
         }
-
-        $academicyearid = $raw ? (int)($raw['academicyearid'] ?? 0) : 0;
-        $semesterid = $raw ? (int)($raw['semesterid'] ?? 0) : 0;
-
-        if ($semesterid <= 0 || $academicyearid <= 0) {
-            $current = $DB->get_record('local_btiportal_semester', ['iscurrent' => 1], '*', IGNORE_MISSING);
-            if ($current) {
-                $semesterid = $semesterid > 0 ? $semesterid : (int)$current->id;
-                $academicyearid = $academicyearid > 0 ? $academicyearid : (int)$current->academicyearid;
-            }
-        }
-
-        if ($semesterid <= 0 || $academicyearid <= 0) {
-            return null;
-        }
-
         return [
             'programmeid' => $programmeid,
-            'academicyearid' => $academicyearid,
-            'semesterid' => $semesterid,
+            'academicyearid' => (int)$resolved['academicyearid'],
+            'semesterid' => (int)$resolved['semesterid'],
         ];
     }
 
@@ -334,14 +318,13 @@ class student_semester_fees_helper {
         $period = self::resolve_current_period($userid);
         if (!$period || !self::table_exists()) {
             $legacy = student_fees_helper::get_status($userid);
-            $progid = $period ? (int)$period['programmeid'] : fees_payment_helper::resolve_student_programme_id($userid);
-            $tuition = fees_payment_helper::get_programme_fee($progid);
             return [
                 'status' => $legacy['status'],
                 'paid_at' => (int)$legacy['paid_at'],
-                'amount' => (int)$tuition['amount'],
-                'currency' => (string)$tuition['currency'],
+                'amount' => 0,
+                'currency' => semester_fees_helper::DEFAULT_CURRENCY,
                 'due_at' => 0,
+                'published' => false,
             ];
         }
 

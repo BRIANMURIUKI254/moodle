@@ -587,10 +587,13 @@ class fees_payment_helper {
             'paystack_public_key' => paystack_client::public_key(),
             'paystack_inline_ready' => paystack_client::inline_checkout_ready(),
             'first_time_payer' => $firsttime,
-            'current_period' => $period ? [
-                'academicyearid' => (int)$period['academicyearid'],
-                'semesterid' => (int)$period['semesterid'],
-            ] : null,
+            'current_period' => array_merge(
+                academic_period_resolver::for_student($userid),
+                [
+                    'academicyearid' => (int)($period['academicyearid'] ?? 0),
+                    'semesterid' => (int)($period['semesterid'] ?? 0),
+                ]
+            ),
         ];
     }
 

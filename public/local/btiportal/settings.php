@@ -93,6 +93,12 @@ if ($hassiteconfig && isset($ADMIN) && $ADMIN->fulltree && isset($settings) && $
 
 if ($hassiteconfig && isset($ADMIN)) {
     $ADMIN->add('localplugins', new admin_externalpage(
+        'local_btiportal_academicperiods',
+        'Intake academic periods',
+        new moodle_url('/local/btiportal/academic_periods.php'),
+        'local/btiportal:manageacademic'
+    ));
+    $ADMIN->add('localplugins', new admin_externalpage(
         'local_btiportal_admissionsfees',
         get_string('admissions_fees_admin', 'local_btiportal'),
         new moodle_url('/local/btiportal/admissions_fees.php'),

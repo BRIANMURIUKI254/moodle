@@ -3567,5 +3567,63 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026112417, 'local', 'btiportal');
     }
 
+    if ($oldversion < 2026121700) {
+        // Intake-owned teaching periods. Keep the existing intake dates and
+        // global academic calendar intact; these rows are the authoritative
+        // schedule for each independently running intake.
+        $table = new xmldb_table('local_btiportal_intake_period');
+        if (!$DB->get_manager()->table_exists($table)) {
+            $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE);
+            $table->add_field('programmecohortid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL);
+            $table->add_field('yearofstudy', XMLDB_TYPE_INTEGER, '4', null, XMLDB_NOTNULL, null, '1');
+            $table->add_field('semestersequence', XMLDB_TYPE_INTEGER, '4', null, XMLDB_NOTNULL, null, '1');
+            $table->add_field('startdate', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $table->add_field('enddate', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $table->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $table->add_field('timemodified', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+            $table->add_index('intake_period_uq', XMLDB_INDEX_UNIQUE, ['programmecohortid', 'yearofstudy', 'semestersequence']);
+            $table->add_index('intake_period_dates_ix', XMLDB_INDEX_NOTUNIQUE, ['startdate', 'enddate']);
+            $DB->get_manager()->create_table($table);
+        }
+        upgrade_plugin_savepoint(true, 2026121700, 'local', 'btiportal');
+    }
+
+    if ($oldversion < 2026121701) {
+        $dbman = $DB->get_manager();
+        $periodtable = new xmldb_table('local_btiportal_intake_period');
+        foreach ([
+            new xmldb_field('academicyearid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'semestersequence'),
+            new xmldb_field('semesterid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'academicyearid'),
+        ] as $field) {
+            if ($dbman->table_exists($periodtable) && !$dbman->field_exists($periodtable, $field)) {
+                $dbman->add_field($periodtable, $field);
+            }
+        }
+
+        $overrides = new xmldb_table('local_btiportal_period_override');
+        if (!$dbman->table_exists($overrides)) {
+            $overrides->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE);
+            $overrides->add_field('scope', XMLDB_TYPE_CHAR, '16', null, XMLDB_NOTNULL);
+            $overrides->add_field('scopeid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL);
+            $overrides->add_field('yearofstudy', XMLDB_TYPE_INTEGER, '4', null, XMLDB_NOTNULL);
+            $overrides->add_field('semestersequence', XMLDB_TYPE_INTEGER, '4', null, XMLDB_NOTNULL);
+            $overrides->add_field('academicyearid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $overrides->add_field('semesterid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $overrides->add_field('startdate', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $overrides->add_field('enddate', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $overrides->add_field('active', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '1');
+            $overrides->add_field('reason', XMLDB_TYPE_TEXT, null, null, null);
+            $overrides->add_field('modifiedby', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $overrides->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $overrides->add_field('timemodified', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $overrides->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+            $overrides->add_index('period_override_uq', XMLDB_INDEX_UNIQUE, ['scope', 'scopeid']);
+            $overrides->add_index('period_override_active_ix', XMLDB_INDEX_NOTUNIQUE, ['active', 'scope']);
+            $dbman->create_table($overrides);
+        }
+        upgrade_plugin_savepoint(true, 2026121701, 'local', 'btiportal');
+    }
+
     return true;
 }

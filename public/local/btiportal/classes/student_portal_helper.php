@@ -203,17 +203,18 @@ class student_portal_helper {
         $user = $DB->get_record('user', ['id' => $userid, 'deleted' => 0], '*', MUST_EXIST);
 
         $rawprofile = student_profile_helper::get_by_userid($userid);
-
-        // Unlock next curriculum semester when the institutional timeframe is due.
-        $sync = ['advanced' => false, 'notice' => ''];
-        if ($rawprofile) {
-            $sync = student_semester_sync_helper::sync_if_due($userid, 0);
-            if (!empty($sync['advanced'])) {
-                $rawprofile = student_profile_helper::get_by_userid($userid);
-            }
-        }
-
+        $currentperiod = academic_period_resolver::for_student($userid);
         $profile = self::enrich_profile($rawprofile);
+        if ($profile) {
+            $profile['academicyearid'] = (int)($currentperiod['academicyearid'] ?? 0);
+            $profile['academicyearname'] = !empty($currentperiod['ready']) ? (string)$currentperiod['academicyearname'] : 'Schedule not set';
+            $profile['semesterid'] = (int)($currentperiod['semesterid'] ?? 0);
+            $profile['semestername'] = !empty($currentperiod['ready']) ? (string)$currentperiod['semestername'] : 'Schedule not set';
+            $profile['yearofstudy'] = (int)($currentperiod['yearofstudy'] ?? 0);
+            $profile['semestersequence'] = (int)($currentperiod['semestersequence'] ?? 0);
+            $profile['curriculumyearlabel'] = !empty($currentperiod['ready']) ? 'Year ' . (int)$currentperiod['yearofstudy'] : 'Schedule not set';
+            $profile['curriculumsemesterlabel'] = !empty($currentperiod['ready']) ? (string)$currentperiod['semestername'] : 'Schedule not set';
+        }
 
         $plan = null;
         $planresult = student_delivery_plan_helper::get_plan($userid);
@@ -223,27 +224,23 @@ class student_portal_helper {
         }
 
         $unitpathway = student_unit_pathway_helper::get_pathway($userid);
-        $unitpathway['advanced'] = !empty($sync['advanced']) ? 1 : 0;
-        $unitpathway['advancenotice'] = (string)($sync['notice'] ?? '');
+        $unitpathway['advanced'] = 0;
+        $unitpathway['advancenotice'] = empty($currentperiod['ready']) ? 'Schedule not set' : '';
         student_course_access_helper::ensure_pathway_enrolments($userid);
         $unitpathway = student_course_access_helper::annotate_pathway($userid, $unitpathway);
 
         $deliverystatus = self::delivery_status_from_plan($plan);
 
-        $yearid = $academicyearid > 0
-            ? $academicyearid
-            : (int)($profile['academicyearid'] ?? 0);
-        $semid = $semesterid > 0
-            ? $semesterid
-            : (int)($profile['semesterid'] ?? 0);
+        $yearid = $academicyearid > 0 ? $academicyearid : (int)($currentperiod['academicyearid'] ?? 0);
+        $semid = $semesterid > 0 ? $semesterid : (int)($currentperiod['semesterid'] ?? 0);
 
         $electivegroups = [];
         $electiveselections = [];
         if ($profile && (int)$profile['curriculumid'] > 0) {
             $electivegroups = elective_helper::list_groups(
                 (int)$profile['curriculumid'],
-                (int)($profile['yearofstudy'] ?? 0),
-                (int)($profile['semestersequence'] ?? 0),
+                (int)($currentperiod['yearofstudy'] ?? 0),
+                (int)($currentperiod['semestersequence'] ?? 0),
                 'active'
             );
             if ($yearid > 0 && $semid > 0) {
@@ -320,20 +317,14 @@ class student_portal_helper {
             ];
         };
 
-        $currentyear = null;
-        foreach ($years as $y) {
-            if ((int)($y['iscurrent'] ?? 0) === 1) {
-                $currentyear = $y;
-                break;
-            }
-        }
-        $currentsemester = null;
-        foreach ($semesters as $s) {
-            if ((int)($s['iscurrent'] ?? 0) === 1) {
-                $currentsemester = $s;
-                break;
-            }
-        }
+        $currentyear = !empty($currentperiod['ready']) ? [
+            'id' => (int)$currentperiod['academicyearid'], 'name' => (string)$currentperiod['academicyearname'], 'code' => '', 'iscurrent' => 0,
+            'academicyearid' => (int)$currentperiod['academicyearid'],
+        ] : null;
+        $currentsemester = !empty($currentperiod['ready']) ? [
+            'id' => (int)$currentperiod['semesterid'], 'name' => (string)$currentperiod['semestername'], 'code' => '', 'iscurrent' => 0,
+            'academicyearid' => (int)$currentperiod['academicyearid'],
+        ] : null;
 
         return [
             'userid' => $userid,
@@ -359,6 +350,7 @@ class student_portal_helper {
             'upcomingtimetablesessions' => $weeksessions,
             'academicyearid' => $yearid,
             'semesterid' => $semid,
+            'currentperiod' => $currentperiod,
             'academicyears' => array_map($period, $years),
             'semesters' => array_map($period, $semesters),
             'currentacademicyear' => $currentyear ? $period($currentyear) : [
@@ -377,6 +369,23 @@ class student_portal_helper {
             'code' => new \core_external\external_value(PARAM_TEXT, 'code'),
             'iscurrent' => new \core_external\external_value(PARAM_INT, 'iscurrent'),
             'academicyearid' => new \core_external\external_value(PARAM_INT, 'academicyearid'),
+        ];
+    }
+
+    public static function current_period_structure_keys(): array {
+        return [
+            'ready' => new \core_external\external_value(PARAM_BOOL, 'A scheduled period is available'),
+            'intakeid' => new \core_external\external_value(PARAM_INT, 'Intake row id'),
+            'yearofstudy' => new \core_external\external_value(PARAM_INT, 'Year of study'),
+            'semestersequence' => new \core_external\external_value(PARAM_INT, 'Semester sequence'),
+            'academicyearid' => new \core_external\external_value(PARAM_INT, 'Academic year id'),
+            'academicyearname' => new \core_external\external_value(PARAM_TEXT, 'Academic year label'),
+            'semesterid' => new \core_external\external_value(PARAM_INT, 'Institutional semester id'),
+            'semestername' => new \core_external\external_value(PARAM_TEXT, 'Semester label'),
+            'startdate' => new \core_external\external_value(PARAM_INT, 'Semester start'),
+            'enddate' => new \core_external\external_value(PARAM_INT, 'Semester end'),
+            'source' => new \core_external\external_value(PARAM_ALPHANUMEXT, 'automatic or override scope'),
+            'status' => new \core_external\external_value(PARAM_ALPHANUMEXT, 'upcoming, in_progress, between_semesters, schedule_complete, or schedule_not_set'),
         ];
     }
 

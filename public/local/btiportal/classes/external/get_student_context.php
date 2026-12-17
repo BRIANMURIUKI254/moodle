@@ -67,6 +67,8 @@ class get_student_context extends external_api {
                 'curriculum_semester' => new external_value(PARAM_TEXT, 'Curriculum semester label', VALUE_OPTIONAL),
                 'status' => new external_value(PARAM_ALPHANUMEXT, 'upcoming|in_progress|ended', VALUE_OPTIONAL),
                 'days_until_start' => new external_value(PARAM_INT, 'Days until class start', VALUE_OPTIONAL),
+                'semester_startdate' => new external_value(PARAM_INT, 'Resolved semester start unix', VALUE_OPTIONAL),
+                'period_source' => new external_value(PARAM_ALPHANUMEXT, 'automatic or override scope', VALUE_OPTIONAL),
             ], 'Assigned intake summary', VALUE_OPTIONAL),
         ]);
     }
