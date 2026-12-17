@@ -3625,5 +3625,16 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026121701, 'local', 'btiportal');
     }
 
+    if ($oldversion < 2026121702) {
+        $dbman = $DB->get_manager();
+        $periodtable = new xmldb_table('local_btiportal_intake_period');
+        $source = new xmldb_field('source', XMLDB_TYPE_CHAR, '16', null, XMLDB_NOTNULL, null, 'manual', 'enddate');
+        if ($dbman->table_exists($periodtable) && !$dbman->field_exists($periodtable, $source)) {
+            // Existing schedule rows are preserved and treated as manually managed.
+            $dbman->add_field($periodtable, $source);
+        }
+        upgrade_plugin_savepoint(true, 2026121702, 'local', 'btiportal');
+    }
+
     return true;
 }

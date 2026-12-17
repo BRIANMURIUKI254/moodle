@@ -379,6 +379,7 @@ class academic_calendar_helper {
             return ['ok' => false, 'errors' => [['field' => '', 'message' => $e->getMessage()]]];
         }
 
+        intake_period_helper::sync_generated_semester($id);
         return ['ok' => true, 'record' => self::format_semester($row)];
     }
 

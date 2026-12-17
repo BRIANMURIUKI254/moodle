@@ -355,11 +355,17 @@ class programme_cohort_helper {
         if ($id > 0) {
             $row->id = $id;
             $DB->update_record('local_btiportal_programme_cohort', $row);
+            if ($academicyearid > 0 && $semesterid > 0) {
+                intake_period_helper::sync_intake_default($id);
+            }
             return ['ok' => true, 'id' => $id, 'warnings' => $warnings];
         }
 
         $row->timecreated = $now;
         $newid = (int)$DB->insert_record('local_btiportal_programme_cohort', $row);
+        if ($academicyearid > 0 && $semesterid > 0) {
+            intake_period_helper::sync_intake_default($newid);
+        }
         return ['ok' => true, 'id' => $newid, 'warnings' => $warnings];
     }
 

@@ -14,6 +14,10 @@ class intake_period_helper {
         $semid = (int)($input['semesterid'] ?? 0);
         $start = self::date_value((string)($input['startdate'] ?? ''));
         $end = self::date_value((string)($input['enddate'] ?? ''));
+        $source = (string)($input['source'] ?? 'manual');
+        if (!in_array($source, ['manual', 'generated'], true)) {
+            return ['ok' => false, 'message' => 'Invalid schedule source.'];
+        }
         if (!$intake || $yearnumber <= 0 || $sequence <= 0 || $start <= 0 || $end <= $start) {
             return ['ok' => false, 'message' => 'Choose an intake, year, semester, and valid start/end dates.'];
         }
@@ -35,6 +39,7 @@ class intake_period_helper {
             'semesterid' => $semid,
             'startdate' => $start,
             'enddate' => $end,
+            'source' => $source,
             'timemodified' => time(),
         ];
         if ($existing) {
@@ -45,6 +50,54 @@ class intake_period_helper {
             $DB->insert_record('local_btiportal_intake_period', $record);
         }
         return ['ok' => true];
+    }
+
+    /** Create or refresh the default Year 1, Semester 1 schedule without touching manual rows. */
+    public static function sync_intake_default(int $intakeid): bool {
+        global $DB;
+        $intake = programme_cohort_helper::get($intakeid);
+        if (!$intake || empty($intake['academicyearid']) || empty($intake['semesterid'])) {
+            return false;
+        }
+        $year = academic_calendar_helper::get_year((int)$intake['academicyearid']);
+        $semester = academic_calendar_helper::get_semester((int)$intake['semesterid']);
+        if (!$year || !$semester || (int)$semester['academicyearid'] !== (int)$year['id']) {
+            return false;
+        }
+        $existing = $DB->get_record('local_btiportal_intake_period', [
+            'programmecohortid' => $intakeid, 'yearofstudy' => 1, 'semestersequence' => 1,
+        ], '*', IGNORE_MISSING);
+        if ($existing && ($existing->source ?? 'manual') !== 'generated') {
+            return true;
+        }
+        return self::save($intakeid, [
+            'yearofstudy' => 1,
+            'semestersequence' => 1,
+            'academicyearid' => (int)$year['id'],
+            'semesterid' => (int)$semester['id'],
+            'startdate' => gmdate('Y-m-d', (int)$semester['startdate']),
+            'enddate' => gmdate('Y-m-d', (int)$semester['enddate']),
+            'source' => 'generated',
+        ])['ok'];
+    }
+
+    public static function sync_generated_semester(int $semesterid): void {
+        global $DB;
+        $semester = academic_calendar_helper::get_semester($semesterid);
+        if (!$semester) {
+            return;
+        }
+        $sql = "SELECT ip.id, ip.programmecohortid
+                  FROM {local_btiportal_intake_period} ip
+                 WHERE ip.semesterid = :semesterid AND ip.source = :source";
+        foreach ($DB->get_records_sql($sql, ['semesterid' => $semesterid, 'source' => 'generated']) as $row) {
+            $DB->update_record('local_btiportal_intake_period', (object)[
+                'id' => $row->id,
+                'startdate' => (int)$semester['startdate'],
+                'enddate' => (int)$semester['enddate'],
+                'timemodified' => time(),
+            ]);
+        }
     }
 
     public static function save_override(string $scope, int $scopeid, array $input, int $actorid): array {
