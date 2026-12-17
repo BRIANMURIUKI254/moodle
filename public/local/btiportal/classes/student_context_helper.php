@@ -59,9 +59,13 @@ class student_context_helper {
             ],
         ];
 
-        $intake = intake_display_helper::for_user($userid);
-        if (is_array($intake)) {
-            $context['intake'] = $intake;
+        try {
+            $intake = intake_display_helper::for_user($userid);
+            if (is_array($intake)) {
+                $context['intake'] = $intake;
+            }
+        } catch (\Throwable $e) {
+            debugging($e->getMessage());
         }
 
         return $context;
