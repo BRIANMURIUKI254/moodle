@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<XMLDB PATH="local/btiportal/db" VERSION="2026121702" COMMENT="XMLDB file for local_btiportal">
+  <TABLES>
+    <TABLE NAME="local_btiportal_intake_period" COMMENT="Academic periods scheduled for each admissions intake">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true" />
+        <FIELD NAME="programmecohortid" TYPE="int" LENGTH="10" NOTNULL="true" />
+        <FIELD NAME="yearofstudy" TYPE="int" LENGTH="4" NOTNULL="true" DEFAULT="1" />
+        <FIELD NAME="semestersequence" TYPE="int" LENGTH="4" NOTNULL="true" DEFAULT="1" />
+        <FIELD NAME="startdate" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+        <FIELD NAME="enddate" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+        <FIELD NAME="source" TYPE="char" LENGTH="16" NOTNULL="true" DEFAULT="manual" />
+        <FIELD NAME="academicyearid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+        <FIELD NAME="semesterid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+        <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id" />
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="intake_period_uq" UNIQUE="true" FIELDS="programmecohortid, yearofstudy, semestersequence" />
+        <INDEX NAME="intake_period_dates_ix" UNIQUE="false" FIELDS="startdate, enddate" />
+      </INDEXES>
+    </TABLE>
+  </TABLES>
+</XMLDB>
