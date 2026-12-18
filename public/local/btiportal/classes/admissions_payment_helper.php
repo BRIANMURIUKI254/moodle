@@ -249,15 +249,17 @@ class admissions_payment_helper {
 
         if ($feetype === self::FEE_REGISTRATION) {
             $mark = admissions_application_helper::mark_registration_paid($appref);
-            if (!empty($mark['newly_paid'])) {
-                admissions_fees_callback_helper::notify_admissions_event(
-                    self::FEE_REGISTRATION,
-                    $appref,
-                    $userid,
-                    $source,
-                    $gatewayreference
-                );
+            if (empty($mark['ok'])) {
+                return ['ok' => false, 'errors' => [['field' => '', 'message' => 'Admissions application not found']]];
             }
+
+            admissions_fees_callback_helper::notify_admissions_event(
+                self::FEE_REGISTRATION,
+                $appref,
+                $userid,
+                $source,
+                $gatewayreference
+            );
             return ['ok' => true, 'accepted' => true, 'already' => empty($mark['newly_paid'])];
         }
 
@@ -268,17 +270,17 @@ class admissions_payment_helper {
             }
 
             $mark = admissions_application_helper::mark_course_paid($appref);
-
-            if (!empty($mark['newly_paid'])) {
-                admissions_fees_callback_helper::notify_admissions_event(
-                    self::FEE_COURSE,
-                    $appref,
-                    $userid,
-                    $source,
-                    $gatewayreference
-                );
+            if (empty($mark['ok'])) {
+                return ['ok' => false, 'errors' => [['field' => '', 'message' => 'Admissions application not found']]];
             }
 
+            admissions_fees_callback_helper::notify_admissions_event(
+                self::FEE_COURSE,
+                $appref,
+                $userid,
+                $source,
+                $gatewayreference
+            );
             return ['ok' => true, 'accepted' => true, 'already' => empty($mark['newly_paid'])];
         }
 

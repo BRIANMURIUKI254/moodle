@@ -362,8 +362,21 @@ class fees_payment_helper {
         }
 
         if ($attempt->status === self::STATUS_SUCCESS) {
-            $paid = self::semester_paid_for_attempt($attempt);
-            return ['ok' => true, 'verified' => true, 'paid' => $paid];
+            $feetype = strtolower(trim((string)($attempt->feetype ?? '')));
+            if (in_array($feetype, [
+                admissions_payment_helper::FEE_REGISTRATION,
+                admissions_payment_helper::FEE_COURSE,
+            ], true)) {
+                $complete = admissions_payment_helper::complete_success($attempt, $reference);
+                if (empty($complete['ok'])) {
+                    return $complete;
+                }
+            }
+            return [
+                'ok' => true,
+                'verified' => true,
+                'paid' => self::paid_for_attempt($attempt),
+            ];
         }
 
         $verify = paystack_client::verify_transaction($reference);
@@ -409,8 +422,26 @@ class fees_payment_helper {
         return [
             'ok' => true,
             'verified' => true,
-            'paid' => self::semester_paid_for_attempt($attempt),
+            'paid' => self::paid_for_attempt($attempt),
         ];
+    }
+
+    private static function paid_for_attempt(\stdClass $attempt): bool {
+        $feetype = strtolower(trim((string)($attempt->feetype ?? '')));
+        if ($feetype === admissions_payment_helper::FEE_REGISTRATION
+            || $feetype === admissions_payment_helper::FEE_COURSE) {
+            $app = admissions_application_helper::get_by_reference(
+                (string)($attempt->applicationreference ?? '')
+            );
+            if (!$app) {
+                return false;
+            }
+            $field = $feetype === admissions_payment_helper::FEE_REGISTRATION
+                ? 'registrationpaid'
+                : 'coursepaid';
+            return (int)($app->{$field} ?? 0) === 1;
+        }
+        return self::semester_paid_for_attempt($attempt);
     }
 
     private static function semester_paid_for_attempt(\stdClass $attempt): bool {
@@ -441,10 +472,16 @@ class fees_payment_helper {
         if ($feetype === admissions_payment_helper::FEE_REGISTRATION
             || $feetype === admissions_payment_helper::FEE_COURSE) {
             if ($attempt->status === self::STATUS_SUCCESS) {
-                admissions_payment_helper::complete_success($attempt, $reference);
+                $complete = admissions_payment_helper::complete_success($attempt, $reference);
+                if (empty($complete['ok'])) {
+                    return $complete;
+                }
                 return ['ok' => true, 'accepted' => true, 'already' => true];
             }
-            admissions_payment_helper::complete_success($attempt, $reference);
+            $complete = admissions_payment_helper::complete_success($attempt, $reference);
+            if (empty($complete['ok'])) {
+                return $complete;
+            }
             self::mark_attempt($reference, self::STATUS_SUCCESS);
             return ['ok' => true, 'accepted' => true, 'already' => false];
         }
