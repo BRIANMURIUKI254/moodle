@@ -3647,5 +3647,24 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026121801, 'local', 'btiportal');
     }
 
+
+    if ($oldversion < 2026121802) {
+        $dbman = $DB->get_manager();
+        $ptable = new xmldb_table('local_btiportal_fees_payment_attempt');
+        $fields = [
+            new xmldb_field('admissionscallbackstatus', XMLDB_TYPE_CHAR, '16', null, XMLDB_NOTNULL, null, 'idle', 'authorizationurl'),
+            new xmldb_field('admissionscallbackattempts', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'admissionscallbackstatus'),
+            new xmldb_field('admissionscallbacknextattempt', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'admissionscallbackattempts'),
+        ];
+        if ($dbman->table_exists($ptable)) {
+            foreach ($fields as $field) {
+                if (!$dbman->field_exists($ptable, $field)) {
+                    $dbman->add_field($ptable, $field);
+                }
+            }
+        }
+        upgrade_plugin_savepoint(true, 2026121802, 'local', 'btiportal');
+    }
+
     return true;
 }

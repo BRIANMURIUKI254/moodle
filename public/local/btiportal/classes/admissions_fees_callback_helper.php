@@ -122,7 +122,28 @@ class admissions_fees_callback_helper {
             $payload['intakeId'] = (int)$app->requestedcohortid;
         }
 
-        self::post_json($url, $payload, $userid);
+        $table = 'local_btiportal_fees_payment_attempt';
+        $hasretryfields = $DB->get_manager()->field_exists($table, 'admissionscallbackstatus');
+        $attempt = null;
+        if ($hasretryfields && trim($paymentreference) !== '') {
+            $attempt = $DB->get_record(
+                $table,
+                ['reference' => trim($paymentreference)],
+                'reference,admissionscallbackstatus,admissionscallbackattempts',
+                IGNORE_MISSING
+            );
+            if ($attempt && $attempt->admissionscallbackstatus === 'sent') {
+                return;
+            }
+            if ($attempt) {
+                $DB->set_field($table, 'admissionscallbackstatus', 'pending', ['reference' => $attempt->reference]);
+            }
+        }
+
+        $delivered = self::post_json($url, $payload, $userid);
+        if ($attempt) {
+            self::record_admissions_callback_result($attempt, $delivered);
+        }
     }
 
     /** @param array $cohort programme_cohort_helper formatted row */
@@ -152,6 +173,64 @@ class admissions_fees_callback_helper {
         self::post_json($url, $payload, $userid);
     }
 
+    public static function retry_pending_admissions_events(): int {
+        global $DB;
+        $table = 'local_btiportal_fees_payment_attempt';
+        $manager = $DB->get_manager();
+        foreach (['admissionscallbackstatus', 'admissionscallbacknextattempt'] as $field) {
+            if (!$manager->field_exists($table, $field)) {
+                return 0;
+            }
+        }
+
+        $now = time();
+        $rows = $DB->get_records_select(
+            $table,
+            "status = :success AND feetype IN (:registration, :course)
+             AND admissionscallbackstatus = :pending
+             AND admissionscallbacknextattempt <= :now",
+            [
+                'success' => fees_payment_helper::STATUS_SUCCESS,
+                'registration' => admissions_payment_helper::FEE_REGISTRATION,
+                'course' => admissions_payment_helper::FEE_COURSE,
+                'pending' => 'pending',
+                'now' => $now,
+            ],
+            'admissionscallbacknextattempt ASC',
+            '*',
+            0,
+            50
+        );
+
+        foreach ($rows as $attempt) {
+            self::notify_admissions_event(
+                (string)$attempt->feetype,
+                (string)$attempt->applicationreference,
+                (int)$attempt->userid,
+                student_fees_helper::SOURCE_PAYSTACK,
+                (string)$attempt->reference
+            );
+        }
+        return count($rows);
+    }
+
+    private static function record_admissions_callback_result(\stdClass $attempt, bool $delivered): void {
+        global $DB;
+        $table = 'local_btiportal_fees_payment_attempt';
+        $now = time();
+        if ($delivered) {
+            $DB->set_field($table, 'admissionscallbackstatus', 'sent', ['reference' => $attempt->reference]);
+            $DB->set_field($table, 'admissionscallbacknextattempt', 0, ['reference' => $attempt->reference]);
+        } else {
+            $count = (int)$attempt->admissionscallbackattempts + 1;
+            $delay = min(86400, 60 * (2 ** min(10, $count - 1)));
+            $DB->set_field($table, 'admissionscallbackstatus', 'pending', ['reference' => $attempt->reference]);
+            $DB->set_field($table, 'admissionscallbackattempts', $count, ['reference' => $attempt->reference]);
+            $DB->set_field($table, 'admissionscallbacknextattempt', $now + $delay, ['reference' => $attempt->reference]);
+        }
+        $DB->set_field($table, 'timemodified', $now, ['reference' => $attempt->reference]);
+    }
+
     private static function resolve_application_reference(int $userid, string $paymentreference): string {
         global $DB;
         $user = $DB->get_record('user', ['id' => $userid], 'idnumber', IGNORE_MISSING);
@@ -172,11 +251,11 @@ class admissions_fees_callback_helper {
         return trim($paymentreference);
     }
 
-    private static function post_json(string $url, array $payload, int $userid): void {
+    private static function post_json(string $url, array $payload, int $userid): bool {
         $body = json_encode($payload, JSON_UNESCAPED_SLASHES);
         if ($body === false) {
             debugging('Admissions fees callback: could not encode JSON for user ' . $userid, DEBUG_DEVELOPER);
-            return;
+            return false;
         }
 
         $secret = self::callback_secret();
@@ -201,7 +280,7 @@ class admissions_fees_callback_helper {
             $info = $curl->get_info();
             $code = (int) ($info['http_code'] ?? 0);
             if ($code >= 200 && $code < 300) {
-                return;
+                return true;
             }
             if ($i < $attempts - 1) {
                 sleep($delayseconds);
@@ -209,5 +288,6 @@ class admissions_fees_callback_helper {
             }
         }
         debugging('Admissions fees callback failed for user ' . $userid, DEBUG_DEVELOPER);
+        return false;
     }
 }
