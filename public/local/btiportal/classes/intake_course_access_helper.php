@@ -95,7 +95,11 @@ class intake_course_access_helper {
     require_once($CFG->dirroot . '/enrol/cohort/locallib.php');
     if ($moodlecohortid > 0 && function_exists('enrol_cohort_sync')) {
       $existingue = self::list_cohort_user_enrolment_ids($userid, $moodlecohortid);
-      enrol_cohort_sync();
+      $trace = new \null_progress_trace();
+      foreach ($touched as $courseid) {
+          \enrol_cohort_sync($trace, (int)$courseid);
+      }
+      $trace->finished();
       $intakestart = (int)($intake['startdate'] ?? 0);
       if ($intakestart > 0) {
         self::apply_intake_start_to_new_cohort_enrolments($userid, $moodlecohortid, $intakestart, $existingue);
