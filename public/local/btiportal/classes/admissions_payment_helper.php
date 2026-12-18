@@ -133,11 +133,19 @@ class admissions_payment_helper {
         }
 
         $data = $init['data'] ?? [];
+        $authorizationurl = (string)($data['authorization_url'] ?? '');
+        if ($authorizationurl === '') {
+            fees_payment_helper::mark_attempt_public($reference, fees_payment_helper::STATUS_FAILED);
+            return ['ok' => false, 'errors' => [['field' => '', 'message' => 'Paystack did not return a checkout URL']]];
+        }
+        if (self::attempt_has_authorization_url()) {
+            $DB->set_field('local_btiportal_fees_payment_attempt', 'authorizationurl', $authorizationurl, ['reference' => $reference]);
+        }
         $out = [
             'ok' => true,
             'reference' => $reference,
             'payment_reference' => $reference,
-            'authorization_url' => (string)($data['authorization_url'] ?? ''),
+            'authorization_url' => $authorizationurl,
             'access_code' => (string)($data['access_code'] ?? ''),
             'amount' => (int)$prepared['amount'],
             'currency' => (string)$prepared['currency'],
@@ -169,6 +177,17 @@ class admissions_payment_helper {
         return $DB->get_manager()->field_exists('local_btiportal_fees_payment_attempt', 'feetype');
     }
 
+    private static function attempt_has_authorization_url(): bool {
+        global $DB;
+        if (!fees_payment_helper::attempts_table_exists()) {
+            return false;
+        }
+        return $DB->get_manager()->field_exists(
+            'local_btiportal_fees_payment_attempt',
+            'authorizationurl'
+        );
+    }
+
     private static function find_reusable_pending_attempt(int $userid, string $applicationreference, string $feetype): ?\stdClass {
         global $DB;
         if (!self::attempt_has_admissions_fields()) {
@@ -195,36 +214,21 @@ class admissions_payment_helper {
     }
 
     private static function resume_pending_attempt(\stdClass $attempt): array {
-        global $DB;
-        $user = $DB->get_record('user', ['id' => (int)$attempt->userid], '*', IGNORE_MISSING);
-        if (!$user) {
-            return ['ok' => false, 'errors' => [['field' => 'userid', 'message' => 'User not found']]];
+        $authorizationurl = trim((string)($attempt->authorizationurl ?? ''));
+        if ($authorizationurl === '') {
+            return ['ok' => false, 'errors' => [[
+                'field' => '',
+                'message' => 'This checkout session cannot be resumed. Wait for it to expire, then start a new checkout.',
+            ]]];
         }
-        $reference = (string)$attempt->reference;
-        $init = paystack_client::initialize_transaction(
-            (string)$user->email,
-            (int)$attempt->amount,
-            (string)$attempt->currency,
-            $reference,
-            self::checkout_return_url($reference),
-            [
-                'userid' => (int)$attempt->userid,
-                'programmeid' => (int)$attempt->programmeid,
-                'fee_type' => (string)$attempt->feetype,
-                'application_reference' => (string)$attempt->applicationreference,
-            ]
-        );
-        if (!$init['ok']) {
-            return ['ok' => false, 'errors' => [['field' => '', 'message' => $init['message'] ?? 'Could not resume checkout']]];
-        }
-        $data = $init['data'] ?? [];
+
         $expires = (int)($attempt->expiretime ?? 0);
         return [
             'ok' => true,
-            'reference' => $reference,
-            'payment_reference' => $reference,
-            'authorization_url' => (string)($data['authorization_url'] ?? ''),
-            'access_code' => (string)($data['access_code'] ?? ''),
+            'reference' => (string)$attempt->reference,
+            'payment_reference' => (string)$attempt->reference,
+            'authorization_url' => $authorizationurl,
+            'access_code' => '',
             'amount' => (int)$attempt->amount,
             'currency' => (string)$attempt->currency,
             'expires_at' => $expires > 0 ? gmdate('c', $expires) : '',

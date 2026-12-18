@@ -3636,5 +3636,16 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026121702, 'local', 'btiportal');
     }
 
+
+    if ($oldversion < 2026121801) {
+        $dbman = $DB->get_manager();
+        $ptable = new xmldb_table('local_btiportal_fees_payment_attempt');
+        $field = new xmldb_field('authorizationurl', XMLDB_TYPE_TEXT, null, null, null, null, null, 'paystackref');
+        if ($dbman->table_exists($ptable) && !$dbman->field_exists($ptable, $field)) {
+            $dbman->add_field($ptable, $field);
+        }
+        upgrade_plugin_savepoint(true, 2026121801, 'local', 'btiportal');
+    }
+
     return true;
 }
