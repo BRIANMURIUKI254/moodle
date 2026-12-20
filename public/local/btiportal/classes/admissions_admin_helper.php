@@ -77,6 +77,7 @@ class admissions_admin_helper {
             'academicYearId' => (int)$row['academicyearid'],
             'semesterId' => (int)$row['semesterid'],
             'deliveryMode' => (string)$row['deliverymode'],
+            'deliveryModel' => programme_helper::delivery_model((int)$row['programmeid']),
             'registrationFeeMinor' => (int)$row['registrationfeeamount'],
             'initialCourseFeeMinor' => (int)$row['initialcoursefeeamount'],
             'paymentArrangement' => (string)$row['paymentarrangement'],

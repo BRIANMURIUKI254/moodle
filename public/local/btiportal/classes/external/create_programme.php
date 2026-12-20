@@ -28,9 +28,9 @@ class create_programme extends external_api {
         ]);
     }
     public static function execute(
-        string $code, string $name, string $description = '', int $departmentid = 0,
+        string $code, string $name, string $description = '', string $accreditation = '', int $departmentid = 0,
         int $moodlecategoryid = 0, string $status = 'active', string $awardtype = 'bachelor',
-        float $duration = 0, string $durationunit = 'years', string $accreditation = ''
+        float $duration = 0, string $durationunit = 'years'
     ): array {
         global $USER;
         $params = self::validate_parameters(self::execute_parameters(), [

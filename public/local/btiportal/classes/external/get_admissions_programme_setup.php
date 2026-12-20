@@ -46,6 +46,7 @@ class get_admissions_programme_setup extends external_api {
             'academicYearId' => new external_value(PARAM_INT, 'year'),
             'semesterId' => new external_value(PARAM_INT, 'semester'),
             'deliveryMode' => new external_value(PARAM_TEXT, 'delivery'),
+            'deliveryModel' => new external_value(PARAM_ALPHANUMEXT, 'short_course|semester_based|unclassified'),
             'registrationFeeMinor' => new external_value(PARAM_INT, 'override minor'),
             'initialCourseFeeMinor' => new external_value(PARAM_INT, 'override minor'),
             'paymentArrangement' => new external_value(PARAM_TEXT, 'notes'),

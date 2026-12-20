@@ -726,6 +726,14 @@ $functions = [
         'capabilities'=> 'moodle/course:update',
         'ajax'        => true,
     ],
+    'local_btiportal_assign_lecturer_intake' => [
+        'classname'   => 'local_btiportal\\external\\assign_lecturer_intake',
+        'methodname'  => 'execute',
+        'description' => 'Add a lecturer to the Moodle cohort linked to an admissions intake.',
+        'type'        => 'write',
+        'capabilities'=> 'local/btiportal:manageacademic',
+        'ajax'        => true,
+    ],
     'local_btiportal_update_course_unit_teacher' => [
         'classname'   => 'local_btiportal\\external\\update_course_unit_teacher',
         'methodname'  => 'execute',
@@ -1995,6 +2003,7 @@ $services_disabled = [
             'local_btiportal_remove_course_unit_prerequisite',
             'local_btiportal_get_course_unit_prerequisites',
             'local_btiportal_assign_course_unit_teacher',
+            'local_btiportal_assign_lecturer_intake',
             'local_btiportal_update_course_unit_teacher',
             'local_btiportal_remove_course_unit_teacher',
             'local_btiportal_get_course_unit_teachers',

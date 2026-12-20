@@ -31,10 +31,10 @@ class update_programme extends external_api {
         ]);
     }
     public static function execute(
-        int $id, string $code = '', string $name = '', string $description = '',
+        int $id, string $code = '', string $name = '', string $description = '', string $accreditation = '',
         int $departmentid = -1, int $moodlecategoryid = -1, string $status = '',
-        bool $updatedescription = false, string $awardtype = '', float $duration = -1,
-        string $durationunit = '', string $accreditation = '', bool $updateaccreditation = false
+        bool $updatedescription = false, bool $updateaccreditation = false,
+        string $awardtype = '', float $duration = -1, string $durationunit = ''
     ): array {
         global $USER;
         self::validate_parameters(self::execute_parameters(), [
