@@ -111,13 +111,16 @@ class fees_payment_helper {
         }
 
         $fee = semester_fees_helper::compute_student_total($programmeid, $academicyearid, $semesterid);
+        $row = student_semester_fees_helper::get_row($userid, $academicyearid, $semesterid);
+        $summary = semester_credit_helper::summary($userid, $programmeid, $academicyearid, $semesterid,
+            (int)$fee['amount'], (string)$fee['currency'], $row);
         return [
-            'amount' => (int)$fee['amount'],
+            'amount' => $summary['balance'],
             'currency' => (string)$fee['currency'],
             'programmeid' => $programmeid,
             'academicyearid' => $academicyearid,
             'semesterid' => $semesterid,
-            'published' => !empty($fee['published']),
+            'published' => !empty($fee['published']) && $summary['status'] !== 'Review',
         ];
     }
 
@@ -614,10 +617,13 @@ class fees_payment_helper {
                 (int)$bill['semesterid']
             );
             $bill['can_pay_online'] = $online
+                && $bill['status'] !== 'Review'
                 && $bill['status'] !== 'Paid'
                 && (int)$bill['amount'] > 0
                 && $maypay;
-            if ($bill['status'] === 'Paid') {
+            if ($bill['status'] === 'Review') {
+                $bill['pay_disabled_reason'] = 'Finance must reconcile the initial payment before further payment.';
+            } else if ($bill['status'] === 'Paid') {
                 $bill['pay_disabled_reason'] = '';
             } else if ($bill['amount'] <= 0) {
                 $bill['pay_disabled_reason'] = 'No fee published yet';

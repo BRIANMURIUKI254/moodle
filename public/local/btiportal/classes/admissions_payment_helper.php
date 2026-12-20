@@ -143,6 +143,12 @@ class admissions_payment_helper {
             'timecreated' => $now,
             'timemodified' => $now,
         ];
+        if ($feetype === self::FEE_COURSE && $DB->get_manager()->field_exists(
+            'local_btiportal_fees_payment_attempt', 'creditamount'
+        )) {
+            $record->creditamount = (int)$resolved['amount'];
+            $record->creditcurrency = (string)$resolved['currency'];
+        }
         if (fees_payment_helper::attempt_has_semester_fields()) {
             $record->academicyearid = 0;
             $record->semesterid = 0;
