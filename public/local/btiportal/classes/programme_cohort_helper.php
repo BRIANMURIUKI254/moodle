@@ -390,6 +390,23 @@ class programme_cohort_helper {
         if ($sharedintakeid > 0 && !$DB->record_exists('local_btiportal_shared_intake', ['id' => $sharedintakeid])) {
             return ['ok' => false, 'errors' => [['field' => 'shared_intake_id', 'message' => 'Selected shared intake was not found.']]];
         }
+        if ($id <= 0 && $sharedintakeid > 0) {
+            $existingassociation = $DB->get_record('local_btiportal_programme_cohort', [
+                'programmeid' => $programmeid,
+                'sharedintakeid' => $sharedintakeid,
+            ]);
+            if ($existingassociation) {
+                return [
+                    'ok' => true,
+                    'id' => (int)$existingassociation->id,
+                    'alreadylinked' => true,
+                    'warnings' => [[
+                        'field' => 'shared_intake_id',
+                        'message' => 'This shared intake is already linked to the selected programme; the existing intake was kept.',
+                    ]],
+                ];
+            }
+        }
 
         $warnings = [];
         $skipplacementvalidation = $existingforvalidation

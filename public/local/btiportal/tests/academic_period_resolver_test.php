@@ -161,12 +161,41 @@ final class local_btiportal_academic_period_resolver_test extends advanced_testc
         $secondprogramme->code = 'SHARED-' . time();
         $secondprogramme->name = 'Second shared-intake programme';
         $secondprogrammeid = (int)$DB->insert_record('local_btiportal_programme', $secondprogramme);
-        $second = clone $DB->get_record('local_btiportal_programme_cohort', ['id' => $firstid], '*', MUST_EXIST);
-        unset($second->id);
-        $second->programmeid = $secondprogrammeid;
-        $second->registrationfeeamount = 350;
-        $second->initialcoursefeeamount = 450;
-        $secondid = (int)$DB->insert_record('local_btiportal_programme_cohort', $second);
+        $second = programme_cohort_helper::save_intake([
+            'programmeid' => $secondprogrammeid,
+            'sharedintakeid' => $sharedid,
+            'name' => 'December',
+            'status' => 'open',
+            'startdate' => '2027-01-01',
+            'enddate' => '2027-04-30',
+            'academicyearid' => $ids['year27'],
+            'semesterid' => $ids['sem1'],
+            'curriculumid' => 0,
+            'registrationfeeamount' => 350,
+            'initialcoursefeeamount' => 450,
+        ]);
+        $this->assertTrue($second['ok']);
+        $secondid = (int)$second['id'];
+        $repeated = programme_cohort_helper::save_intake([
+            'programmeid' => $secondprogrammeid,
+            'sharedintakeid' => $sharedid,
+            'name' => 'December',
+            'status' => 'open',
+            'startdate' => '2027-01-01',
+            'enddate' => '2027-04-30',
+            'academicyearid' => $ids['year27'],
+            'semesterid' => $ids['sem1'],
+            'curriculumid' => 0,
+            'registrationfeeamount' => 999,
+            'initialcoursefeeamount' => 999,
+        ]);
+        $this->assertTrue($repeated['ok']);
+        $this->assertSame($secondid, (int)$repeated['id']);
+        $this->assertTrue($repeated['alreadylinked']);
+        $this->assertSame(1, $DB->count_records('local_btiportal_programme_cohort', [
+            'programmeid' => $secondprogrammeid,
+            'sharedintakeid' => $sharedid,
+        ]));
 
         $updated = programme_cohort_helper::save_intake([
             'id' => $firstid,
