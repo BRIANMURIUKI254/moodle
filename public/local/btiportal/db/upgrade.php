@@ -3926,5 +3926,9 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026122000, 'local', 'btiportal');
     }
 
+    if ($oldversion < 2026122001) {
+        upgrade_plugin_savepoint(true, 2026122001, 'local', 'btiportal');
+    }
+
     return true;
 }
