@@ -3935,7 +3935,7 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         $table = new xmldb_table('local_btiportal_programme_cohort');
         if ($dbman->table_exists($table)) {
             $sequence = new xmldb_field('cohortsequence', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
-            $code = new xmldb_field('cohortcode', XMLDB_TYPE_CHAR, '100', null, XMLDB_NOTNULL, null, '');
+            $code = new xmldb_field('cohortcode', XMLDB_TYPE_CHAR, '100', null, null, null, null);
             if (!$dbman->field_exists($table, $sequence)) {
                 $dbman->add_field($table, $sequence);
             }
