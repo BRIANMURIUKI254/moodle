@@ -181,12 +181,20 @@ class short_course_run_helper {
         $backupid = '';
         try {
             $backup = new \backup_controller(\backup::TYPE_1COURSE, $mastercourseid, \backup::FORMAT_MOODLE,
-                \backup::INTERACTIVE_NO, \backup::MODE_SAMESITE, $actorid);
+                \backup::INTERACTIVE_NO, \backup::MODE_IMPORT, $actorid);
             $plan = $backup->get_plan();
             foreach (['users', 'anonymize', 'role_assignments', 'groups'] as $settingname) {
+                if (!$plan->setting_exists($settingname)) {
+                    if ($settingname === 'users') {
+                        throw new \RuntimeException('Cannot verify that student data is excluded.');
+                    }
+                    continue;
+                }
                 $setting = $plan->get_setting($settingname);
-                if ($setting) {
+                if ($setting->get_status() === \base_setting::NOT_LOCKED) {
                     $setting->set_value(false);
+                } else if ($setting->get_value()) {
+                    throw new \RuntimeException('Cannot exclude locked backup setting: ' . $settingname);
                 }
             }
             $backupid = $backup->get_backupid();
@@ -197,10 +205,22 @@ class short_course_run_helper {
             $newcourseid = (int)\restore_dbops::create_new_course($full, $shortname, $categoryid);
             $restore = new \restore_controller($backupid, $newcourseid,
                 \backup::INTERACTIVE_NO, \backup::MODE_SAMESITE, $actorid, \backup::TARGET_NEW_COURSE);
+            $restoreplan = $restore->get_plan();
+            if (!$restoreplan) {
+                throw new \RuntimeException('Restore plan could not be loaded.');
+            }
             foreach (['users', 'anonymize', 'role_assignments', 'groups'] as $settingname) {
-                $setting = $restore->get_plan()->get_setting($settingname);
-                if ($setting && $setting->get_status() === \backup_setting::NOT_LOCKED) {
+                if (!$restoreplan->setting_exists($settingname)) {
+                    if ($settingname === 'users') {
+                        throw new \RuntimeException('Cannot verify that student data is excluded.');
+                    }
+                    continue;
+                }
+                $setting = $restoreplan->get_setting($settingname);
+                if ($setting->get_status() === \base_setting::NOT_LOCKED) {
                     $setting->set_value(false);
+                } else if ($setting->get_value()) {
+                    throw new \RuntimeException('Cannot exclude locked restore setting: ' . $settingname);
                 }
             }
             if (!$restore->execute_precheck()) {

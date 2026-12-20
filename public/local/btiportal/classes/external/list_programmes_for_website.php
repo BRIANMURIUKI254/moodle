@@ -48,6 +48,8 @@ class list_programmes_for_website extends external_api {
     public static function execute_returns() {
         $cohort = new external_single_structure([
             'intakeId' => new external_value(PARAM_INT, 'Admissions intake id (local_btiportal_programme_cohort.id)'),
+            'cohortCode' => new external_value(PARAM_TEXT, 'Stable programme intake code', VALUE_OPTIONAL),
+            'cohortSequence' => new external_value(PARAM_INT, 'Programme intake sequence', VALUE_OPTIONAL),
             'sharedIntakeId' => new external_value(PARAM_INT, 'Shared calendar intake id', VALUE_OPTIONAL),
             'moodleCohortId' => new external_value(PARAM_INT, 'Linked Moodle cohort id', VALUE_OPTIONAL),
             'name' => new external_value(PARAM_TEXT, 'Intake label'),
@@ -71,6 +73,7 @@ class list_programmes_for_website extends external_api {
             'code' => new external_value(PARAM_TEXT, 'Programme code'),
             'name' => new external_value(PARAM_TEXT, 'Programme name'),
             'status' => new external_value(PARAM_TEXT, 'Status'),
+            'accreditation' => new external_value(PARAM_TEXT, 'Programme accreditation set in LMS', VALUE_DEFAULT, ''),
             'currency' => new external_value(PARAM_ALPHA, 'ISO currency from programme'),
             'feeAmount' => new external_value(PARAM_TEXT, 'Tuition display (major, formatted)'),
             'registrationFee' => new external_value(PARAM_TEXT, 'Registration fee display (major, formatted)'),

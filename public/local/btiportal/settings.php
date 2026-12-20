@@ -93,6 +93,30 @@ if ($hassiteconfig && isset($ADMIN) && $ADMIN->fulltree && isset($settings) && $
 
 if ($hassiteconfig && isset($ADMIN)) {
     $ADMIN->add('localplugins', new admin_externalpage(
+        'local_btiportal_progression',
+        'Student progression',
+        new moodle_url('/local/btiportal/student_progression.php'),
+        'local/btiportal:manageacademic'
+    ));
+    $ADMIN->add('localplugins', new admin_externalpage(
+        'local_btiportal_cohorts',
+        'Programme cohorts',
+        new moodle_url('/local/btiportal/cohort_directory.php'),
+        'local/btiportal:manageacademic'
+    ));
+    $ADMIN->add('localplugins', new admin_externalpage(
+        'local_btiportal_graduation',
+        'Student graduation',
+        new moodle_url('/local/btiportal/student_graduation.php'),
+        'local/btiportal:manageacademic'
+    ));
+    $ADMIN->add('localplugins', new admin_externalpage(
+        'local_btiportal_programmeaccreditation',
+        get_string('programme_accreditation_admin', 'local_btiportal'),
+        new moodle_url('/local/btiportal/programme_accreditation.php'),
+        'local/btiportal:manageacademic'
+    ));
+    $ADMIN->add('localplugins', new admin_externalpage(
         'local_btiportal_academicperiods',
         'Intake academic periods',
         new moodle_url('/local/btiportal/academic_periods.php'),

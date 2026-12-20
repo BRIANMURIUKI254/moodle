@@ -1,4 +1,13 @@
 <?php
+/** Add the learner's academic record to Moodle navigation. */
+function local_btiportal_extend_navigation(global_navigation $navigation): void {
+    global $USER;
+    if (isloggedin() && !isguestuser()
+            && \local_btiportal\student_profile_helper::get_by_userid((int)$USER->id)) {
+        $navigation->add('My academic journey', new moodle_url('/local/btiportal/my_academic_journey.php'),
+            navigation_node::TYPE_CUSTOM, null, 'btiportal_my_journey');
+    }
+}
 /**
  * Plugin file callback — serve uploaded recordings, event images, resources, and certificates.
  *

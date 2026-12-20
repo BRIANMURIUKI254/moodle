@@ -237,9 +237,12 @@ class student_profile_helper {
         $curriculum = $f['curriculumid'] > 0
             ? $DB->get_record('local_btiportal_curriculum', ['id' => $f['curriculumid']])
             : false;
-        if (!$curriculum) {
+        $intake = $f['programmecohortid'] > 0 ? programme_cohort_helper::get($f['programmecohortid']) : null;
+        $shortplacement = $programme && short_course_run_helper::is_short_programme((int)$programme->id)
+            && $intake && (int)$intake['programmeid'] === (int)$programme->id;
+        if (!$curriculum && !($shortplacement && $f['curriculumid'] === 0)) {
             $errors[] = ['field' => 'curriculumid', 'message' => 'Curriculum not found'];
-        } else if ($programme && (int)$curriculum->programmeid !== (int)$programme->id) {
+        } else if ($curriculum && $programme && (int)$curriculum->programmeid !== (int)$programme->id) {
             $errors[] = ['field' => 'curriculumid', 'message' => 'Curriculum does not belong to this programme'];
         }
 

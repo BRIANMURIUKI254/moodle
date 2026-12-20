@@ -89,7 +89,8 @@ class programme_cohort_helper {
 
             $programme = $DB->get_record('local_btiportal_programme', ['id' => (int)$intake['programmeid']], 'id,name,code', IGNORE_MISSING);
             $proglabel = $programme ? trim((string)($programme->name ?: $programme->code)) : ('Programme #' . (int)$intake['programmeid']);
-            $cohortname = trim($proglabel . ' - ' . trim((string)$intake['name']));
+            $cohortname = trim($proglabel . ' - ' . trim((string)$intake['name'])
+                . (!empty($intake['cohortcode']) ? ' (' . $intake['cohortcode'] . ')' : ''));
             if ($cohortname === '' || $cohortname === '-') {
                 $cohortname = 'BTI Intake #' . $cohortrowid;
             }
@@ -197,6 +198,8 @@ class programme_cohort_helper {
     public static function format(\stdClass $row): array {
         return [
             'id' => (int)$row->id,
+            'cohortcode' => (string)($row->cohortcode ?? ''),
+            'cohortsequence' => (int)($row->cohortsequence ?? 0),
             'sharedintakeid' => (int)($row->sharedintakeid ?? 0),
             'programmeid' => (int)$row->programmeid,
             'moodlecohortid' => (int)$row->moodlecohortid,
@@ -238,6 +241,8 @@ class programme_cohort_helper {
         }
         $out = [
             'intakeId' => $intakeid,
+            'cohortCode' => (string)($row['cohortcode'] ?? ''),
+            'cohortSequence' => (int)($row['cohortsequence'] ?? 0),
             'sharedIntakeId' => (int)($row['sharedintakeid'] ?? 0),
             'name' => (string)$row['name'],
             'startDate' => self::date_iso((int)$row['startdate']),
@@ -511,7 +516,19 @@ class programme_cohort_helper {
         }
 
         $row->timecreated = $now;
-        $newid = (int)$DB->insert_record('local_btiportal_programme_cohort', $row);
+        $lock = \core\lock\lock_config::get_lock_factory('local_btiportal_intake_cohort')->get_lock('programme_' . $programmeid, 30);
+        if (!$lock) {
+            return ['ok' => false, 'errors' => [['field' => 'name', 'message' => 'Another intake is being saved. Please retry.']]];
+        }
+        try {
+            foreach (cohort_code_helper::next($programmeid, $start) as $field => $value) {
+                $row->{$field} = $value;
+            }
+            $newid = (int)$DB->insert_record('local_btiportal_programme_cohort', $row);
+            set_config('cohort_sequence_' . $programmeid, (int)$row->cohortsequence, 'local_btiportal');
+        } finally {
+            $lock->release();
+        }
         if ($shortcourse) {
             $savedfees = short_course_run_helper::save_for_intake(
                 $newid,

@@ -3922,5 +3922,66 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026121807, 'local', 'btiportal');
     }
 
+    if ($oldversion < 2026121808) {
+        // Repair: recreate plugin tables missing from the database (e.g. after a restore).
+        $dbman = $DB->get_manager();
+        $xmlfile = core_component::get_component_directory('local_btiportal') . '/db/install.xml';
+        foreach (['local_btiportal_short_course_run', 'local_btiportal_registration_fee_audit'] as $tablename) {
+            if (!$dbman->table_exists($tablename)) {
+                $dbman->install_one_table_from_xmldb_file($xmlfile, $tablename);
+            }
+        }
+        upgrade_plugin_savepoint(true, 2026121808, 'local', 'btiportal');
+    }
+
+    if ($oldversion < 2026122000) {
+        upgrade_plugin_savepoint(true, 2026122000, 'local', 'btiportal');
+    }
+
+    if ($oldversion < 2026122001) {
+        upgrade_plugin_savepoint(true, 2026122001, 'local', 'btiportal');
+    }
+
+    if ($oldversion < 2026122002) {
+        $dbman = $DB->get_manager();
+        $table = new xmldb_table('local_btiportal_programme_cohort');
+        if ($dbman->table_exists($table)) {
+            $sequence = new xmldb_field('cohortsequence', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $code = new xmldb_field('cohortcode', XMLDB_TYPE_CHAR, '100', null, XMLDB_NOTNULL, null, '');
+            if (!$dbman->field_exists($table, $sequence)) {
+                $dbman->add_field($table, $sequence);
+            }
+            if (!$dbman->field_exists($table, $code)) {
+                $dbman->add_field($table, $code);
+            }
+            // Keep previously assigned numbers when resuming an interrupted upgrade.
+            $rows = $DB->get_records('local_btiportal_programme_cohort', null, 'programmeid ASC, startdate ASC, id ASC');
+            $counts = [];
+            foreach ($rows as $row) {
+                $pid = (int)$row->programmeid;
+                $counts[$pid] = max($counts[$pid] ?? 0, (int)$row->cohortsequence);
+            }
+            $rows = $DB->get_records('local_btiportal_programme_cohort', ['cohortsequence' => 0],
+                'programmeid ASC, startdate ASC, id ASC');
+            foreach ($rows as $row) {
+                $pid = (int)$row->programmeid;
+                $programme = $DB->get_record('local_btiportal_programme', ['id' => $pid], 'id,code', IGNORE_MISSING);
+                $number = ($counts[$pid] ?? 0) + 1;
+                $counts[$pid] = $number;
+                $DB->update_record('local_btiportal_programme_cohort', (object)[
+                    'id' => $row->id, 'cohortsequence' => $number,
+                    'cohortcode' => \local_btiportal\cohort_code_helper::make(
+                        (string)($programme->code ?? ''), $pid, (int)$row->startdate, $number
+                    ),
+                ]);
+            }
+            $index = new xmldb_index('programme_cohort_seq_uq', XMLDB_INDEX_UNIQUE, ['programmeid', 'cohortsequence']);
+            if (!$dbman->index_exists($table, $index)) {
+                $dbman->add_index($table, $index);
+            }
+        }
+        upgrade_plugin_savepoint(true, 2026122002, 'local', 'btiportal');
+    }
+
     return true;
 }
