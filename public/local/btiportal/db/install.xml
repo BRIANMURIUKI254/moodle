@@ -1,6 +1,19 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="local/btiportal/db" VERSION="2026121806" COMMENT="XMLDB file for local_btiportal">
+<XMLDB PATH="local/btiportal/db" VERSION="2026121807" COMMENT="XMLDB file for local_btiportal">
   <TABLES>
+    <TABLE NAME="local_btiportal_shared_intake" COMMENT="Calendar identity shared by programme-specific intake associations">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true" />
+        <FIELD NAME="name" TYPE="char" LENGTH="255" NOTNULL="true" />
+        <FIELD NAME="startdate" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+        <FIELD NAME="enddate" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+        <FIELD NAME="status" TYPE="char" LENGTH="24" NOTNULL="true" DEFAULT="open" />
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+        <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+      </FIELDS>
+      <KEYS><KEY NAME="primary" TYPE="primary" FIELDS="id" /></KEYS>
+      <INDEXES><INDEX NAME="shared_intake_name_ix" UNIQUE="false" FIELDS="name" /></INDEXES>
+    </TABLE>
     <TABLE NAME="local_btiportal_intake_offering" COMMENT="A course unit delivered to one intake in one academic period">
       <FIELDS>
         <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true" />

@@ -15,6 +15,7 @@ class upsert_admissions_intake extends external_api {
         return new external_function_parameters([
             'programmeid' => new external_value(PARAM_INT, 'Programme id'),
             'intake_id' => new external_value(PARAM_INT, '0 = create', VALUE_DEFAULT, 0),
+            'shared_intake_id' => new external_value(PARAM_INT, 'Existing shared calendar intake id; zero creates a new one', VALUE_DEFAULT, 0),
             'name' => new external_value(PARAM_TEXT, 'Intake label'),
             'status' => new external_value(PARAM_ALPHANUMEXT, 'open|closed|full', VALUE_DEFAULT, 'open'),
             'start_date' => new external_value(PARAM_TEXT, 'YYYY-MM-DD', VALUE_DEFAULT, ''),
@@ -36,6 +37,7 @@ class upsert_admissions_intake extends external_api {
     public static function execute(
         int $programmeid,
         int $intake_id = 0,
+        int $shared_intake_id = 0,
         string $name = '',
         string $status = 'open',
         string $start_date = '',
@@ -58,6 +60,7 @@ class upsert_admissions_intake extends external_api {
         $params = self::validate_parameters(self::execute_parameters(), [
             'programmeid' => $programmeid,
             'intake_id' => $intake_id,
+            'shared_intake_id' => $shared_intake_id,
             'name' => $name,
             'status' => $status,
             'start_date' => $start_date,
@@ -76,6 +79,7 @@ class upsert_admissions_intake extends external_api {
         ]);
         $result = programme_cohort_helper::save_intake([
             'id' => (int)$params['intake_id'],
+            'sharedintakeid' => (int)$params['shared_intake_id'],
             'programmeid' => (int)$params['programmeid'],
             'name' => (string)$params['name'],
             'status' => (string)$params['status'],

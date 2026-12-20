@@ -37,6 +37,7 @@ class get_admissions_programme_setup extends external_api {
     public static function execute_returns(): external_single_structure {
         $intake = new external_single_structure([
             'intakeId' => new external_value(PARAM_INT, 'intake id'),
+            'sharedIntakeId' => new external_value(PARAM_INT, 'Shared calendar intake id'),
             'name' => new external_value(PARAM_TEXT, 'name'),
             'status' => new external_value(PARAM_TEXT, 'status'),
             'startDate' => new external_value(PARAM_TEXT, 'YYYY-MM-DD'),

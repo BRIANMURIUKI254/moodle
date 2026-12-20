@@ -3865,5 +3865,62 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026121806, 'local', 'btiportal');
     }
 
+    if ($oldversion < 2026121807) {
+        $dbman = $DB->get_manager();
+        $shared = new xmldb_table('local_btiportal_shared_intake');
+        if (!$dbman->table_exists($shared)) {
+            $shared->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE);
+            $shared->add_field('name', XMLDB_TYPE_CHAR, '255', null, XMLDB_NOTNULL);
+            $shared->add_field('startdate', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $shared->add_field('enddate', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $shared->add_field('status', XMLDB_TYPE_CHAR, '24', null, XMLDB_NOTNULL, null, 'open');
+            $shared->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $shared->add_field('timemodified', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $shared->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+            $shared->add_index('shared_intake_name_ix', XMLDB_INDEX_NOTUNIQUE, ['name']);
+            $dbman->create_table($shared);
+        }
+
+        $cohorts = new xmldb_table('local_btiportal_programme_cohort');
+        if ($dbman->table_exists($cohorts)) {
+            $field = new xmldb_field('sharedintakeid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'programmeid');
+            if (!$dbman->field_exists($cohorts, $field)) {
+                $dbman->add_field($cohorts, $field);
+            }
+            // Preserve every existing programme intake as its own shared calendar record.
+            // Existing associations, student placements, fees and schedules keep their IDs.
+            $rows = $DB->get_records('local_btiportal_programme_cohort', ['sharedintakeid' => 0], 'id ASC');
+            foreach ($rows as $row) {
+                $matching = $DB->get_records('local_btiportal_shared_intake', [
+                    'name' => (string)$row->name,
+                    'startdate' => (int)$row->startdate,
+                    'enddate' => (int)$row->enddate,
+                    'status' => (string)$row->status,
+                ], 'id ASC', '*', 0, 1);
+                $sharedrow = $matching ? reset($matching) : false;
+                if (!$sharedrow) {
+                    $sharedrow = (object)[
+                        'name' => (string)$row->name,
+                        'startdate' => (int)$row->startdate,
+                        'enddate' => (int)$row->enddate,
+                        'status' => (string)$row->status,
+                        'timecreated' => (int)($row->timecreated ?? 0),
+                        'timemodified' => (int)($row->timemodified ?? 0),
+                    ];
+                    $sharedrow->id = $DB->insert_record('local_btiportal_shared_intake', $sharedrow);
+                }
+                $sharedid = (int)$sharedrow->id;
+                $DB->set_field('local_btiportal_programme_cohort', 'sharedintakeid', $sharedid, ['id' => $row->id]);
+            }
+            $idx = new xmldb_index('cohort_shared_intake_ix', XMLDB_INDEX_NOTUNIQUE, ['sharedintakeid']);
+            if (!$dbman->index_exists($cohorts, $idx)) {
+                $dbman->add_index($cohorts, $idx);
+            }
+        }
+        require_once($CFG->libdir . '/externallib.php');
+        external_update_descriptions('local_btiportal');
+        upgrade_plugin_savepoint(true, 2026121807, 'local', 'btiportal');
+    }
+
     return true;
 }

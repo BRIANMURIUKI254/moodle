@@ -135,6 +135,61 @@ final class local_btiportal_academic_period_resolver_test extends advanced_testc
         $this->assertSame($start, (int)$period->startdate);
     }
 
+    public function test_shared_intake_updates_calendar_details_without_changing_programme_fees(): void {
+        global $DB;
+        $ids = $this->create_period_fixtures(time());
+        $saved = programme_cohort_helper::save_intake([
+            'programmeid' => $ids['programmeid'],
+            'name' => 'December',
+            'status' => 'open',
+            'startdate' => '2027-01-01',
+            'enddate' => '2027-04-30',
+            'academicyearid' => $ids['year27'],
+            'semesterid' => $ids['sem1'],
+            'curriculumid' => $ids['curriculumid'],
+            'registrationfeeamount' => 100,
+            'initialcoursefeeamount' => 200,
+        ]);
+        $this->assertTrue($saved['ok']);
+        $firstid = (int)$saved['id'];
+        $first = programme_cohort_helper::get($firstid);
+        $sharedid = (int)$first['sharedintakeid'];
+        $this->assertGreaterThan(0, $sharedid);
+
+        $secondprogramme = clone $DB->get_record('local_btiportal_programme', ['id' => $ids['programmeid']], '*', MUST_EXIST);
+        unset($secondprogramme->id);
+        $secondprogramme->code = 'SHARED-' . time();
+        $secondprogramme->name = 'Second shared-intake programme';
+        $secondprogrammeid = (int)$DB->insert_record('local_btiportal_programme', $secondprogramme);
+        $second = clone $DB->get_record('local_btiportal_programme_cohort', ['id' => $firstid], '*', MUST_EXIST);
+        unset($second->id);
+        $second->programmeid = $secondprogrammeid;
+        $second->registrationfeeamount = 350;
+        $second->initialcoursefeeamount = 450;
+        $secondid = (int)$DB->insert_record('local_btiportal_programme_cohort', $second);
+
+        $updated = programme_cohort_helper::save_intake([
+            'id' => $firstid,
+            'programmeid' => $ids['programmeid'],
+            'sharedintakeid' => $sharedid,
+            'name' => 'December intake',
+            'status' => 'open',
+            'startdate' => '2027-01-05',
+            'enddate' => '2027-05-01',
+            'academicyearid' => $ids['year27'],
+            'semesterid' => $ids['sem1'],
+            'curriculumid' => $ids['curriculumid'],
+            'registrationfeeamount' => 100,
+            'initialcoursefeeamount' => 200,
+        ]);
+        $this->assertTrue($updated['ok']);
+        $otherprogramme = programme_cohort_helper::get($secondid);
+        $this->assertSame('December intake', $otherprogramme['name']);
+        $this->assertSame('2027-01-05', programme_cohort_helper::format_for_website($otherprogramme, 'KES')['startDate']);
+        $this->assertSame(350, $otherprogramme['registrationfeeamount']);
+        $this->assertSame(450, $otherprogramme['initialcoursefeeamount']);
+    }
+
     public function test_between_semesters_uses_the_next_scheduled_period_and_holds_at_a_missing_date(): void {
         global $DB;
         $now = strtotime('2027-05-15 12:00:00 Africa/Nairobi');

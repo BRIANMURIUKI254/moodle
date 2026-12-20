@@ -197,6 +197,7 @@ class programme_cohort_helper {
     public static function format(\stdClass $row): array {
         return [
             'id' => (int)$row->id,
+            'sharedintakeid' => (int)($row->sharedintakeid ?? 0),
             'programmeid' => (int)$row->programmeid,
             'moodlecohortid' => (int)$row->moodlecohortid,
             'name' => (string)$row->name,
@@ -237,6 +238,7 @@ class programme_cohort_helper {
         }
         $out = [
             'intakeId' => $intakeid,
+            'sharedIntakeId' => (int)($row['sharedintakeid'] ?? 0),
             'name' => (string)$row['name'],
             'startDate' => self::date_iso((int)$row['startdate']),
             'endDate' => self::date_iso((int)$row['enddate']),
@@ -294,6 +296,7 @@ class programme_cohort_helper {
 
         $programmeid = (int)($input['programmeid'] ?? 0);
         $id = (int)($input['id'] ?? 0);
+        $sharedintakeid = max(0, (int)($input['sharedintakeid'] ?? 0));
         $name = trim((string)($input['name'] ?? ''));
         if ($programmeid <= 0 || !$DB->record_exists('local_btiportal_programme', ['id' => $programmeid])) {
             return ['ok' => false, 'errors' => [['field' => 'programmeid', 'message' => 'Invalid programme']]];
@@ -379,6 +382,13 @@ class programme_cohort_helper {
             if ($moodlecohortid <= 0 && (int)($existingforvalidation->moodlecohortid ?? 0) > 0) {
                 $moodlecohortid = (int)$existingforvalidation->moodlecohortid;
             }
+            if (!array_key_exists('sharedintakeid', $input)) {
+                $sharedintakeid = (int)($existingforvalidation->sharedintakeid ?? 0);
+            }
+        }
+
+        if ($sharedintakeid > 0 && !$DB->record_exists('local_btiportal_shared_intake', ['id' => $sharedintakeid])) {
+            return ['ok' => false, 'errors' => [['field' => 'shared_intake_id', 'message' => 'Selected shared intake was not found.']]];
         }
 
         $warnings = [];
@@ -412,8 +422,39 @@ class programme_cohort_helper {
 
         $now = time();
 
+        if ($sharedintakeid <= 0) {
+            $sharedintakeid = (int)$DB->insert_record('local_btiportal_shared_intake', (object)[
+                'name' => $name,
+                'startdate' => $start,
+                'enddate' => $end,
+                'status' => $status,
+                'timecreated' => $now,
+                'timemodified' => $now,
+            ]);
+        } else {
+            // The calendar data belongs to the shared intake. Programme-specific fee,
+            // curriculum, cohort and academic access settings remain on each association.
+            $DB->update_record('local_btiportal_shared_intake', (object)[
+                'id' => $sharedintakeid,
+                'name' => $name,
+                'startdate' => $start,
+                'enddate' => $end,
+                'status' => $status,
+                'timemodified' => $now,
+            ]);
+            $DB->execute(
+                'UPDATE {local_btiportal_programme_cohort}
+                    SET name = :name, startdate = :startdate, enddate = :enddate,
+                        status = :status, timemodified = :timemodified
+                  WHERE sharedintakeid = :sharedid',
+                ['name' => $name, 'startdate' => $start, 'enddate' => $end, 'status' => $status,
+                    'timemodified' => $now, 'sharedid' => $sharedintakeid]
+            );
+        }
+
         $row = (object)[
             'programmeid' => $programmeid,
+            'sharedintakeid' => $sharedintakeid,
             'moodlecohortid' => $moodlecohortid,
             'name' => $name,
             'startdate' => $start,

@@ -68,6 +68,7 @@ class admissions_admin_helper {
         $run = short_course_run_helper::get_for_intake((int)$row['id']);
         return [
             'intakeId' => (int)$row['id'],
+            'sharedIntakeId' => (int)($row['sharedintakeid'] ?? 0),
             'name' => (string)$row['name'],
             'status' => (string)$row['status'],
             'startDate' => programme_cohort_helper::format_for_website($row, $currency)['startDate'],
