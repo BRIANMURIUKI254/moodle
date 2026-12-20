@@ -3922,5 +3922,17 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026121807, 'local', 'btiportal');
     }
 
+    if ($oldversion < 2026121808) {
+        // Repair: recreate plugin tables missing from the database (e.g. after a restore).
+        $dbman = $DB->get_manager();
+        $xmlfile = core_component::get_component_directory('local_btiportal') . '/db/install.xml';
+        foreach (['local_btiportal_short_course_run', 'local_btiportal_registration_fee_audit'] as $tablename) {
+            if (!$dbman->table_exists($tablename)) {
+                $dbman->install_one_table_from_xmldb_file($xmlfile, $tablename);
+            }
+        }
+        upgrade_plugin_savepoint(true, 2026121808, 'local', 'btiportal');
+    }
+
     return true;
 }
