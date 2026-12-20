@@ -124,6 +124,16 @@ class student_academic_progression_helper {
         if (!$preview['ok']) {
             return $preview;
         }
+        $eligibility = $preview['preview']['eligibility'];
+        $summary = $eligibility['summary'] ?? [];
+        if (!in_array($eligibility['state'] ?? '', ['eligible', 'manual_approval_required'], true)
+                || empty($summary['total']) || !empty($summary['pending']) || !empty($summary['missing'])
+                || !empty($summary['unmapped'])) {
+            return ['ok' => false, 'errors' => [[
+                'field' => 'eligibility',
+                'message' => 'Configure the academic progression rule and resolve pending or missing results before progressing.',
+            ]]];
+        }
 
         $t = $preview['preview']['target'];
         $input = [
