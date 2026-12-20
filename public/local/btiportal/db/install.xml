@@ -1,6 +1,28 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="local/btiportal/db" VERSION="2026121702" COMMENT="XMLDB file for local_btiportal">
+<XMLDB PATH="local/btiportal/db" VERSION="2026121806" COMMENT="XMLDB file for local_btiportal">
   <TABLES>
+    <TABLE NAME="local_btiportal_intake_offering" COMMENT="A course unit delivered to one intake in one academic period">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true" />
+        <FIELD NAME="programmeid" TYPE="int" LENGTH="10" NOTNULL="true" />
+        <FIELD NAME="programmecohortid" TYPE="int" LENGTH="10" NOTNULL="true" />
+        <FIELD NAME="courseunitid" TYPE="int" LENGTH="10" NOTNULL="true" />
+        <FIELD NAME="academicyearid" TYPE="int" LENGTH="10" NOTNULL="true" />
+        <FIELD NAME="semesterid" TYPE="int" LENGTH="10" NOTNULL="true" />
+        <FIELD NAME="mastercourseid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+        <FIELD NAME="moodlecourseid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+        <FIELD NAME="sectionid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+        <FIELD NAME="status" TYPE="char" LENGTH="16" NOTNULL="true" DEFAULT="active" />
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+        <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+      </FIELDS>
+      <KEYS><KEY NAME="primary" TYPE="primary" FIELDS="id" /></KEYS>
+      <INDEXES>
+        <INDEX NAME="intake_unit_sem_uq" UNIQUE="true" FIELDS="programmecohortid, courseunitid, semesterid" />
+        <INDEX NAME="offer_course_ix" UNIQUE="false" FIELDS="moodlecourseid" />
+        <INDEX NAME="offer_unit_ix" UNIQUE="false" FIELDS="courseunitid" />
+      </INDEXES>
+    </TABLE>
     <TABLE NAME="local_btiportal_intake_period" COMMENT="Academic periods scheduled for each admissions intake">
       <FIELDS>
         <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true" />
@@ -21,6 +43,47 @@
       <INDEXES>
         <INDEX NAME="intake_period_uq" UNIQUE="true" FIELDS="programmecohortid, yearofstudy, semestersequence" />
         <INDEX NAME="intake_period_dates_ix" UNIQUE="false" FIELDS="startdate, enddate" />
+      </INDEXES>
+    </TABLE>
+    <TABLE NAME="local_btiportal_registration_fee_audit" COMMENT="Append-only manual registration payment and reversal audit">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true" />
+        <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true" />
+        <FIELD NAME="applicationreference" TYPE="char" LENGTH="128" NOTNULL="true" />
+        <FIELD NAME="eventtype" TYPE="char" LENGTH="16" NOTNULL="true" />
+        <FIELD NAME="amount" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+        <FIELD NAME="currency" TYPE="char" LENGTH="3" NOTNULL="true" DEFAULT="KES" />
+        <FIELD NAME="method" TYPE="char" LENGTH="32" NOTNULL="true" DEFAULT="" />
+        <FIELD NAME="reference" TYPE="char" LENGTH="255" NOTNULL="true" DEFAULT="" />
+        <FIELD NAME="note" TYPE="text" NOTNULL="false" />
+        <FIELD NAME="source" TYPE="char" LENGTH="16" NOTNULL="true" DEFAULT="admin" />
+        <FIELD NAME="idempotencykey" TYPE="char" LENGTH="128" NOTNULL="true" />
+        <FIELD NAME="relatedeventid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+        <FIELD NAME="recordedby" TYPE="int" LENGTH="10" NOTNULL="true" />
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" />
+      </FIELDS>
+      <KEYS><KEY NAME="primary" TYPE="primary" FIELDS="id" /></KEYS>
+      <INDEXES>
+        <INDEX NAME="idempotency_uq" UNIQUE="true" FIELDS="idempotencykey" />
+        <INDEX NAME="app_events_ix" UNIQUE="false" FIELDS="applicationreference, timecreated" />
+      </INDEXES>
+    </TABLE>
+    <TABLE NAME="local_btiportal_short_course_run" COMMENT="Short course billing and delivery settings for one programme intake">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true" />
+        <FIELD NAME="programmecohortid" TYPE="int" LENGTH="10" NOTNULL="true" />
+        <FIELD NAME="totalfeeamount" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+        <FIELD NAME="depositamount" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+        <FIELD NAME="currency" TYPE="char" LENGTH="3" NOTNULL="true" DEFAULT="KES" />
+        <FIELD NAME="mastercourseid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+        <FIELD NAME="courseid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+        <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+      </FIELDS>
+      <KEYS><KEY NAME="primary" TYPE="primary" FIELDS="id" /></KEYS>
+      <INDEXES>
+        <INDEX NAME="short_run_intake_uq" UNIQUE="true" FIELDS="programmecohortid" />
+        <INDEX NAME="short_run_course_ix" UNIQUE="false" FIELDS="courseid" />
       </INDEXES>
     </TABLE>
   </TABLES>

@@ -168,7 +168,27 @@ class student_assessment_entitlement_helper {
      * Whether list_for_courses may include this course for the student.
      */
     public static function can_see_course_assessments(int $userid, int $courseid): bool {
+        global $DB;
         if ($courseid <= 1 || $userid <= 0) {
+            return false;
+        }
+        $offering = intake_offering_helper::get_for_course($courseid);
+        if ($offering) {
+            $systemcontext = \context_system::instance();
+            if (is_siteadmin($userid)
+                    || has_capability('local/btiportal:manageacademic', $systemcontext, $userid)
+                    || $DB->record_exists('local_btiportal_course_unit_teacher', [
+                'offeringid' => (int)$offering->id,
+                'userid' => $userid,
+                'status' => 'active',
+            ])) {
+                return true;
+            }
+            $profile = student_profile_helper::get_by_userid($userid);
+            if ((int)($profile['programmecohortid'] ?? 0) !== (int)$offering->programmecohortid) {
+                return false;
+            }
+        } else if (intake_offering_helper::is_master_course($courseid)) {
             return false;
         }
         if (self::is_entitled($userid, $courseid)) {
@@ -212,6 +232,13 @@ class student_assessment_entitlement_helper {
         bool $onlyifenrolled
     ): void {
         $courseid = (int)($unit['moodlecourseid'] ?? $unit['courseid'] ?? 0);
+        $offeringcourseid = intake_offering_helper::course_for_student_unit($userid, $unit);
+        if ($offeringcourseid > 1) {
+            $courseid = $offeringcourseid;
+        } else if (intake_offering_helper::is_master_course($courseid)) {
+            // A master course is never a student's delivery course once intake offerings exist.
+            return;
+        }
         if ($courseid <= 1) {
             return;
         }

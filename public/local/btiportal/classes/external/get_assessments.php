@@ -54,6 +54,7 @@ class get_assessments extends external_api {
         return new external_single_structure([
             'cmid' => new external_value(PARAM_INT, 'CM id'),
             'courseid' => new external_value(PARAM_INT, 'Course id'),
+            'offeringid' => new external_value(PARAM_INT, 'Intake offering id'),
             'unitid' => new external_value(PARAM_INT, 'Section id'),
             'module' => new external_value(PARAM_ALPHA, 'quiz or assign'),
             'instanceid' => new external_value(PARAM_INT, 'Module instance id'),

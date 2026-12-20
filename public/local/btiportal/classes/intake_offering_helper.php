@@ -1,0 +1,225 @@
+<?php
+namespace local_btiportal;
+
+defined('MOODLE_INTERNAL') || die();
+
+/** Intake-specific copy of a course unit's master Moodle course. */
+class intake_offering_helper {
+    /** Create one offering and a clean, enrolment-free Moodle course copy. */
+    public static function create(int $intakeid, int $courseunitid, int $yearid, int $semesterid, int $actorid): array {
+        global $DB, $CFG;
+        $intake = programme_cohort_helper::get($intakeid);
+        $unit = $DB->get_record('local_btiportal_course_unit', ['id' => $courseunitid], '*', IGNORE_MISSING);
+        $semester = $DB->get_record('local_btiportal_semester', ['id' => $semesterid], '*', IGNORE_MISSING);
+        if (!$intake) {
+            return self::error('programmecohortid', 'Intake not found');
+        }
+        if (!$unit || (int)$unit->courseid <= 1) {
+            return self::error('courseunitid', 'Course unit needs a mapped master Moodle course');
+        }
+        if ((int)($unit->programmeid ?? 0) !== (int)$intake['programmeid']) {
+            return self::error('courseunitid', 'Course unit and intake must belong to the same programme');
+        }
+        if (!$semester || (int)$semester->academicyearid !== $yearid) {
+            return self::error('semesterid', 'Select a semester belonging to the selected academic year');
+        }
+        $period = $DB->get_record('local_btiportal_intake_period', [
+            'programmecohortid' => $intakeid,
+            'academicyearid' => $yearid,
+            'semesterid' => $semesterid,
+        ], '*', IGNORE_MISSING);
+        if (!$period || (int)$period->startdate <= 0 || (int)$period->enddate <= (int)$period->startdate) {
+            return self::error('semesterid', 'The selected year and semester are not scheduled for this intake');
+        }
+        $existing = $DB->get_record('local_btiportal_intake_offering', [
+            'programmecohortid' => $intakeid,
+            'courseunitid' => $courseunitid,
+            'semesterid' => $semesterid,
+        ], '*', IGNORE_MISSING);
+        if ($existing) {
+            return ['ok' => true, 'offering' => self::format($existing), 'already' => 1];
+        }
+
+        $masterid = (int)$unit->courseid;
+        $master = $DB->get_record('course', ['id' => $masterid], '*', IGNORE_MISSING);
+        if (!$master || $masterid <= 1) {
+            return self::error('courseunitid', 'Master Moodle course not found');
+        }
+        require_once($CFG->dirroot . '/backup/util/includes/backup_includes.php');
+        require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
+        require_once($CFG->dirroot . '/course/lib.php');
+
+        $shortname = 'BTI-OFF-' . $intakeid . '-' . $courseunitid . '-' . $semesterid;
+        if ($DB->record_exists('course', ['shortname' => $shortname])) {
+            return self::error('courseunitid', 'A Moodle course already uses this offering code; review it before retrying');
+        }
+        $programme = $DB->get_record('local_btiportal_programme', ['id' => (int)$intake['programmeid']], '*', IGNORE_MISSING);
+        $categoryid = $programme ? (int)$programme->moodlecategoryid : (int)$master->category;
+        if ($categoryid <= 0 || !$DB->record_exists('course_categories', ['id' => $categoryid])) {
+            $categoryid = (int)$master->category;
+        }
+        $backupbasepath = '';
+        $backupid = '';
+        $newcourseid = 0;
+        try {
+            $backup = new \backup_controller(\backup::TYPE_1COURSE, $masterid, \backup::FORMAT_MOODLE,
+                \backup::INTERACTIVE_NO, \backup::MODE_SAMESITE, $actorid);
+            $plan = $backup->get_plan();
+            foreach (['users', 'anonymize', 'role_assignments', 'groups'] as $settingname) {
+                $setting = $plan->get_setting($settingname);
+                if ($setting) {
+                    $setting->set_value(false);
+                }
+            }
+            $backupid = $backup->get_backupid();
+            $backupbasepath = $plan->get_basepath();
+            $backup->execute_plan();
+            $backup->destroy();
+
+            $fullname = trim((string)$master->fullname . ' — ' . (string)$intake['name'] . ' — ' . (string)$unit->code);
+            $newcourseid = (int)\restore_dbops::create_new_course($fullname, $shortname, $categoryid);
+            $restore = new \restore_controller($backupid, $newcourseid,
+                \backup::INTERACTIVE_NO, \backup::MODE_SAMESITE, $actorid, \backup::TARGET_NEW_COURSE);
+            foreach (['users', 'anonymize', 'role_assignments', 'groups'] as $settingname) {
+                $setting = $restore->get_plan()->get_setting($settingname);
+                if ($setting && $setting->get_status() === \backup_setting::NOT_LOCKED) {
+                    $setting->set_value(false);
+                }
+            }
+            if (!$restore->execute_precheck()) {
+                throw new \moodle_exception('backupprecheckerrors', 'webservice');
+            }
+            $restore->execute_plan();
+            $restore->destroy();
+
+            $sectionnumber = 0;
+            if ((int)$unit->sectionid > 0) {
+                $sectionnumber = (int)$DB->get_field('course_sections', 'section', [
+                    'id' => (int)$unit->sectionid,
+                    'course' => $masterid,
+                ], IGNORE_MISSING);
+            }
+            $sectionid = $sectionnumber > 0 ? (int)$DB->get_field('course_sections', 'id', [
+                'course' => $newcourseid,
+                'section' => $sectionnumber,
+            ], IGNORE_MISSING) : 0;
+            $now = time();
+            $id = $DB->insert_record('local_btiportal_intake_offering', (object)[
+                'programmeid' => (int)$intake['programmeid'],
+                'programmecohortid' => $intakeid,
+                'courseunitid' => $courseunitid,
+                'academicyearid' => $yearid,
+                'semesterid' => $semesterid,
+                'mastercourseid' => $masterid,
+                'moodlecourseid' => $newcourseid,
+                'sectionid' => $sectionid,
+                'status' => 'active',
+                'timecreated' => $now,
+                'timemodified' => $now,
+            ]);
+            $DB->set_field('course', 'startdate', (int)$period->startdate, ['id' => $newcourseid]);
+            $DB->set_field('course', 'enddate', (int)$period->enddate, ['id' => $newcourseid]);
+            if (empty($CFG->keeptempdirectoriesonbackup) && $backupbasepath !== '' && file_exists($backupbasepath)) {
+                fulldelete($backupbasepath);
+            }
+            return ['ok' => true, 'offering' => self::format($DB->get_record('local_btiportal_intake_offering', ['id' => $id], '*', MUST_EXIST)), 'already' => 0];
+        } catch (\Throwable $e) {
+            if ($newcourseid > 1 && $DB->record_exists('course', ['id' => $newcourseid])) {
+                delete_course($newcourseid, false);
+            }
+            if (empty($CFG->keeptempdirectoriesonbackup) && $backupbasepath !== '' && file_exists($backupbasepath)) {
+                fulldelete($backupbasepath);
+            }
+            return self::error('courseunitid', 'Could not create the intake Moodle course: ' . $e->getMessage());
+        }
+    }
+
+    /** @return list<array<string,int|string>> */
+    public static function list_for_unit(int $courseunitid): array {
+        global $DB;
+        return array_map([self::class, 'format'], array_values($DB->get_records(
+            'local_btiportal_intake_offering', ['courseunitid' => $courseunitid], 'programmecohortid, semesterid, id'
+        )));
+    }
+
+    public static function require_teacher(int $userid, int $offeringid): \stdClass {
+        global $DB;
+        $offering = $DB->get_record('local_btiportal_intake_offering', ['id' => $offeringid, 'status' => 'active'], '*', MUST_EXIST);
+        if (!is_siteadmin($userid) && !$DB->record_exists('local_btiportal_course_unit_teacher', [
+            'offeringid' => $offeringid, 'userid' => $userid, 'status' => 'active',
+        ])) {
+            throw new \moodle_exception('nopermissions', 'error', '', 'intake offering');
+        }
+        return $offering;
+    }
+
+    public static function get_for_course(int $courseid): ?\stdClass {
+        global $DB;
+        if ($courseid <= 1 || !$DB->get_manager()->table_exists('local_btiportal_intake_offering')) {
+            return null;
+        }
+        $rows = $DB->get_records('local_btiportal_intake_offering', [
+            'moodlecourseid' => $courseid,
+        ], 'id ASC', '*', 0, 2);
+        return count($rows) === 1 ? reset($rows) : null;
+    }
+
+    public static function is_master_course(int $courseid): bool {
+        global $DB;
+        return $courseid > 1 && $DB->get_manager()->table_exists('local_btiportal_intake_offering')
+            && $DB->record_exists('local_btiportal_intake_offering', ['mastercourseid' => $courseid]);
+    }
+
+    /** Whether a Moodle account belongs to the intake that owns this offering. */
+    public static function student_belongs_to_offering(int $userid, \stdClass $offering): bool {
+        $profile = student_profile_helper::get_by_userid($userid);
+        return (int)($profile['programmecohortid'] ?? 0) === (int)$offering->programmecohortid;
+    }
+
+    /** Find the student's copied course for a curriculum unit period, when provisioned. */
+    public static function course_for_student_unit(int $userid, array $unit): int {
+        global $DB;
+        $profile = student_profile_helper::get_by_userid($userid);
+        $intakeid = (int)($profile['programmecohortid'] ?? 0);
+        $unitid = (int)($unit['courseunitid'] ?? $unit['id'] ?? 0);
+        $yearofstudy = (int)($unit['yearofstudy'] ?? 0);
+        $semestersequence = (int)($unit['semestersequence'] ?? 0);
+        if ($intakeid <= 0 || $unitid <= 0 || $yearofstudy <= 0 || $semestersequence <= 0
+                || !$DB->get_manager()->table_exists('local_btiportal_intake_period')) {
+            return 0;
+        }
+        $period = $DB->get_record('local_btiportal_intake_period', [
+            'programmecohortid' => $intakeid,
+            'yearofstudy' => $yearofstudy,
+            'semestersequence' => $semestersequence,
+        ], 'semesterid', IGNORE_MISSING);
+        if (!$period || (int)$period->semesterid <= 0) {
+            return 0;
+        }
+        return (int)$DB->get_field('local_btiportal_intake_offering', 'moodlecourseid', [
+            'programmecohortid' => $intakeid,
+            'courseunitid' => $unitid,
+            'semesterid' => (int)$period->semesterid,
+            'status' => 'active',
+        ], IGNORE_MISSING);
+    }
+
+    public static function format(\stdClass $row): array {
+        global $DB;
+        $intake = programme_cohort_helper::get((int)$row->programmecohortid);
+        $unit = $DB->get_record('local_btiportal_course_unit', ['id' => (int)$row->courseunitid], 'id,code,name', IGNORE_MISSING);
+        return [
+            'id' => (int)$row->id, 'programmeid' => (int)$row->programmeid,
+            'programmecohortid' => (int)$row->programmecohortid,
+            'intakename' => (string)($intake['name'] ?? ''), 'courseunitid' => (int)$row->courseunitid,
+            'unitcode' => (string)($unit->code ?? ''), 'unitname' => (string)($unit->name ?? ''),
+            'academicyearid' => (int)$row->academicyearid, 'semesterid' => (int)$row->semesterid,
+            'mastercourseid' => (int)$row->mastercourseid, 'moodlecourseid' => (int)$row->moodlecourseid,
+            'sectionid' => (int)$row->sectionid, 'status' => (string)$row->status,
+        ];
+    }
+
+    private static function error(string $field, string $message): array {
+        return ['ok' => false, 'errors' => [['field' => $field, 'message' => $message]]];
+    }
+}

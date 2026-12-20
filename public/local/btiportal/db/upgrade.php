@@ -3636,34 +3636,233 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026121702, 'local', 'btiportal');
     }
 
+    if ($oldversion < 2026121800) {
+        $table = new xmldb_table('local_btiportal_registration_fee_audit');
+        if (!$DB->get_manager()->table_exists($table)) {
+            $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE);
+            $table->add_field('userid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL);
+            $table->add_field('applicationreference', XMLDB_TYPE_CHAR, '128', null, XMLDB_NOTNULL);
+            $table->add_field('eventtype', XMLDB_TYPE_CHAR, '16', null, XMLDB_NOTNULL);
+            $table->add_field('amount', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $table->add_field('currency', XMLDB_TYPE_CHAR, '3', null, XMLDB_NOTNULL, null, 'KES');
+            $table->add_field('method', XMLDB_TYPE_CHAR, '32', null, XMLDB_NOTNULL, null, '');
+            $table->add_field('reference', XMLDB_TYPE_CHAR, '255', null, XMLDB_NOTNULL, null, '');
+            $table->add_field('note', XMLDB_TYPE_TEXT, null, null, null);
+            $table->add_field('source', XMLDB_TYPE_CHAR, '16', null, XMLDB_NOTNULL, null, 'admin');
+            $table->add_field('idempotencykey', XMLDB_TYPE_CHAR, '128', null, XMLDB_NOTNULL);
+            $table->add_field('relatedeventid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $table->add_field('recordedby', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL);
+            $table->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL);
+            $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+            $table->add_index('idempotency_uq', XMLDB_INDEX_UNIQUE, ['idempotencykey']);
+            $table->add_index('app_events_ix', XMLDB_INDEX_NOTUNIQUE, ['applicationreference', 'timecreated']);
+            $DB->get_manager()->create_table($table);
+        }
+        upgrade_plugin_savepoint(true, 2026121800, 'local', 'btiportal');
+    }
 
     if ($oldversion < 2026121801) {
+        $table = new xmldb_table('local_btiportal_short_course_run');
+        if (!$DB->get_manager()->table_exists($table)) {
+            $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE);
+            $table->add_field('programmecohortid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL);
+            $table->add_field('totalfeeamount', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $table->add_field('depositamount', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $table->add_field('currency', XMLDB_TYPE_CHAR, '3', null, XMLDB_NOTNULL, null, 'KES');
+            $table->add_field('mastercourseid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $table->add_field('courseid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $table->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $table->add_field('timemodified', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+            $table->add_index('short_run_intake_uq', XMLDB_INDEX_UNIQUE, ['programmecohortid']);
+            $table->add_index('short_run_course_ix', XMLDB_INDEX_NOTUNIQUE, ['courseid']);
+            $DB->get_manager()->create_table($table);
+        }
         $dbman = $DB->get_manager();
-        $ptable = new xmldb_table('local_btiportal_fees_payment_attempt');
-        $field = new xmldb_field('authorizationurl', XMLDB_TYPE_TEXT, null, null, null, null, null, 'paystackref');
-        if ($dbman->table_exists($ptable) && !$dbman->field_exists($ptable, $field)) {
-            $dbman->add_field($ptable, $field);
+        $attempttable = new xmldb_table('local_btiportal_fees_payment_attempt');
+        $authorizationurl = new xmldb_field('authorizationurl', XMLDB_TYPE_TEXT, null, null, null, null, null, 'paystackref');
+        if ($dbman->table_exists($attempttable) && !$dbman->field_exists($attempttable, $authorizationurl)) {
+            $dbman->add_field($attempttable, $authorizationurl);
         }
         upgrade_plugin_savepoint(true, 2026121801, 'local', 'btiportal');
     }
 
-
     if ($oldversion < 2026121802) {
         $dbman = $DB->get_manager();
-        $ptable = new xmldb_table('local_btiportal_fees_payment_attempt');
-        $fields = [
+        $attempttable = new xmldb_table('local_btiportal_fees_payment_attempt');
+        $callbackfields = [
             new xmldb_field('admissionscallbackstatus', XMLDB_TYPE_CHAR, '16', null, XMLDB_NOTNULL, null, 'idle', 'authorizationurl'),
             new xmldb_field('admissionscallbackattempts', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'admissionscallbackstatus'),
             new xmldb_field('admissionscallbacknextattempt', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'admissionscallbackattempts'),
         ];
-        if ($dbman->table_exists($ptable)) {
-            foreach ($fields as $field) {
-                if (!$dbman->field_exists($ptable, $field)) {
-                    $dbman->add_field($ptable, $field);
+        if ($dbman->table_exists($attempttable)) {
+            foreach ($callbackfields as $field) {
+                if (!$dbman->field_exists($attempttable, $field)) {
+                    $dbman->add_field($attempttable, $field);
                 }
             }
         }
+        require_once($CFG->libdir . '/externallib.php');
+        external_update_descriptions('local_btiportal');
+        $service = $DB->get_record('external_services', ['shortname' => 'bti_portal_api'], '*', IGNORE_MISSING);
+        $functionname = 'local_btiportal_provision_short_course_run';
+        if ($service && $DB->record_exists('external_functions', ['name' => $functionname])
+                && !$DB->record_exists('external_services_functions', [
+                    'externalserviceid' => $service->id,
+                    'functionname' => $functionname,
+                ])) {
+            $DB->insert_record('external_services_functions', (object)[
+                'externalserviceid' => $service->id,
+                'functionname' => $functionname,
+            ]);
+        }
         upgrade_plugin_savepoint(true, 2026121802, 'local', 'btiportal');
+    }
+
+    if ($oldversion < 2026121803) {
+        require_once($CFG->libdir . '/externallib.php');
+        external_update_descriptions('local_btiportal');
+        $functionnames = [
+            'local_btiportal_initialize_my_short_course_payment',
+            'local_btiportal_provision_short_course_run',
+        ];
+        foreach (['bti_portal_api', 'btiportal_local'] as $shortname) {
+            $service = $DB->get_record('external_services', ['shortname' => $shortname], '*', IGNORE_MISSING);
+            if (!$service) {
+                continue;
+            }
+            foreach ($functionnames as $functionname) {
+                if ($DB->record_exists('external_functions', ['name' => $functionname])
+                        && !$DB->record_exists('external_services_functions', [
+                            'externalserviceid' => $service->id,
+                            'functionname' => $functionname,
+                        ])) {
+                    $DB->insert_record('external_services_functions', (object)[
+                        'externalserviceid' => $service->id,
+                        'functionname' => $functionname,
+                    ]);
+                }
+            }
+        }
+        upgrade_plugin_savepoint(true, 2026121803, 'local', 'btiportal');
+    }
+
+    if ($oldversion < 2026121804) {
+        $table = new xmldb_table('local_btiportal_programme');
+        $field = new xmldb_field('accreditation', XMLDB_TYPE_TEXT, null, null, null, null, null, 'description');
+        if ($DB->get_manager()->table_exists($table)
+                && !$DB->get_manager()->field_exists($table, $field)) {
+            // Nullable text keeps all existing programme records unchanged.
+            $DB->get_manager()->add_field($table, $field);
+        }
+        upgrade_plugin_savepoint(true, 2026121804, 'local', 'btiportal');
+    }
+
+    if ($oldversion < 2026121806) {
+        $dbman = $DB->get_manager();
+        $offering = new xmldb_table('local_btiportal_intake_offering');
+        if (!$dbman->table_exists($offering)) {
+            $offering->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE);
+            $offering->add_field('programmeid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL);
+            $offering->add_field('programmecohortid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL);
+            $offering->add_field('courseunitid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL);
+            $offering->add_field('academicyearid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL);
+            $offering->add_field('semesterid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL);
+            $offering->add_field('mastercourseid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $offering->add_field('moodlecourseid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $offering->add_field('sectionid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $offering->add_field('status', XMLDB_TYPE_CHAR, '16', null, XMLDB_NOTNULL, null, 'active');
+            $offering->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $offering->add_field('timemodified', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $offering->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+            $offering->add_index('intake_unit_sem_uq', XMLDB_INDEX_UNIQUE, ['programmecohortid', 'courseunitid', 'semesterid']);
+            $offering->add_index('offer_course_ix', XMLDB_INDEX_NOTUNIQUE, ['moodlecourseid']);
+            $offering->add_index('offer_unit_ix', XMLDB_INDEX_NOTUNIQUE, ['courseunitid']);
+            $dbman->create_table($offering);
+        }
+
+        // Keep legacy rows intact and unassigned until an admin maps them explicitly.
+        $columnChanges = [
+            'local_btiportal_course_unit_teacher' => [
+                ['offeringid', XMLDB_TYPE_INTEGER, '10', XMLDB_NOTNULL, '0', 'courseunitid'],
+            ],
+            'local_btiportal_timetable' => [
+                ['offeringid', XMLDB_TYPE_INTEGER, '10', XMLDB_NOTNULL, '0', 'courseunitid'],
+                ['startdate', XMLDB_TYPE_INTEGER, '10', XMLDB_NOTNULL, '0', 'sessiondate'],
+                ['enddate', XMLDB_TYPE_INTEGER, '10', XMLDB_NOTNULL, '0', 'startdate'],
+            ],
+            'local_btiportal_assessment_meta' => [
+                ['offeringid', XMLDB_TYPE_INTEGER, '10', XMLDB_NOTNULL, '0', 'unitid'],
+            ],
+            'local_btiportal_exam_event' => [
+                ['offeringid', XMLDB_TYPE_INTEGER, '10', XMLDB_NOTNULL, '0', 'courseid'],
+            ],
+            'local_btiportal_exam_flag' => [
+                ['offeringid', XMLDB_TYPE_INTEGER, '10', XMLDB_NOTNULL, '0', 'quizid'],
+            ],
+            'local_btiportal_certificate' => [
+                ['offeringid', XMLDB_TYPE_INTEGER, '10', XMLDB_NOTNULL, '0', 'courseid'],
+            ],
+        ];
+        foreach ($columnChanges as $tablename => $fields) {
+            $table = new xmldb_table($tablename);
+            if (!$dbman->table_exists($table)) {
+                continue;
+            }
+            foreach ($fields as [$name, $type, $length, $notnull, $default, $after]) {
+                $field = new xmldb_field($name, $type, $length, null, $notnull, null, $default, $after);
+                if (!$dbman->field_exists($table, $field)) {
+                    $dbman->add_field($table, $field);
+                }
+            }
+        }
+
+        // Legacy timetable entries had only one scheduled date. Preserve that date as a
+        // one-day range until an administrator supplies an explicit recurring range.
+        if ($dbman->table_exists('local_btiportal_timetable')) {
+            $DB->execute("UPDATE {local_btiportal_timetable} SET startdate = sessiondate WHERE startdate = 0");
+            $DB->execute("UPDATE {local_btiportal_timetable} SET enddate = sessiondate WHERE enddate = 0");
+        }
+
+        $timetable = new xmldb_table('local_btiportal_timetable');
+        if ($dbman->table_exists($timetable)) {
+            $idx = new xmldb_index('timetable_offering_ix', XMLDB_INDEX_NOTUNIQUE, ['offeringid']);
+            if (!$dbman->index_exists($timetable, $idx)) {
+                $dbman->add_index($timetable, $idx);
+            }
+        }
+        $certtable = new xmldb_table('local_btiportal_certificate');
+        if ($dbman->table_exists($certtable)) {
+            $oldindex = new xmldb_index('user_course_uq', XMLDB_INDEX_UNIQUE, ['userid', 'courseid']);
+            if ($dbman->index_exists($certtable, $oldindex)) {
+                $dbman->drop_index($certtable, $oldindex);
+            }
+            $newindex = new xmldb_index('user_course_offering_uq', XMLDB_INDEX_UNIQUE, ['userid', 'courseid', 'offeringid']);
+            if (!$dbman->index_exists($certtable, $newindex)) {
+                $dbman->add_index($certtable, $newindex);
+            }
+        }
+        require_once($CFG->libdir . '/externallib.php');
+        external_update_descriptions('local_btiportal');
+        foreach (['bti_portal_api', 'btiportal_local'] as $shortname) {
+            $service = $DB->get_record('external_services', ['shortname' => $shortname], '*', IGNORE_MISSING);
+            if (!$service) {
+                continue;
+            }
+            foreach (['local_btiportal_create_intake_offering', 'local_btiportal_list_intake_offerings'] as $functionname) {
+                if ($DB->record_exists('external_functions', ['name' => $functionname])
+                        && !$DB->record_exists('external_services_functions', [
+                            'externalserviceid' => $service->id,
+                            'functionname' => $functionname,
+                        ])) {
+                    $DB->insert_record('external_services_functions', (object)[
+                        'externalserviceid' => $service->id,
+                        'functionname' => $functionname,
+                    ]);
+                }
+            }
+        }
+        upgrade_plugin_savepoint(true, 2026121806, 'local', 'btiportal');
     }
 
     return true;

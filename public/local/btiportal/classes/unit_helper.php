@@ -66,51 +66,31 @@ class unit_helper {
     public static function get_unit_teachers(int $courseid): array {
         global $DB;
 
+        if (intake_offering_helper::is_master_course($courseid)) {
+            return [];
+        }
         $bysection = [];
 
-        // First SELECT column must be unique (Moodle indexes get_records_sql by it).
-        $sql = "SELECT u.sectionid, u.courseid, u.teacheruserid,
-                       usr.firstname, usr.lastname, usr.email
-                  FROM {local_btiportal_unit} u
-                  JOIN {user} usr ON usr.id = u.teacheruserid AND usr.deleted = 0
-                 WHERE u.courseid = ?
-              ORDER BY u.sectionid ASC";
-
-        foreach ($DB->get_records_sql($sql, [$courseid]) as $row) {
-            $sectionid = (int)$row->sectionid;
-            $name = trim($row->firstname . ' ' . $row->lastname);
-            $bysection[$sectionid] = [
-                'courseid' => (int)$row->courseid,
-                'sectionid' => $sectionid,
-                'teacheruserid' => (int)$row->teacheruserid,
-                'teachername' => $name !== '' ? $name : 'Teacher',
-                'teacheremail' => (string)$row->email,
-            ];
-        }
-
         $dbman = $DB->get_manager();
-        if ($dbman->table_exists('local_btiportal_course_unit_teacher')
+        if ($dbman->table_exists('local_btiportal_intake_offering')
+                && $dbman->table_exists('local_btiportal_course_unit_teacher')
                 && $dbman->table_exists('local_btiportal_course_unit')) {
-            $academicsql = "SELECT cut.id, cu.courseid, cu.sectionid, cut.userid AS teacheruserid,
+            $academicsql = "SELECT cut.id, o.moodlecourseid AS courseid, o.sectionid, cut.userid AS teacheruserid,
                                    usr.firstname, usr.lastname, usr.email, cut.isprimary
                               FROM {local_btiportal_course_unit_teacher} cut
                               JOIN {local_btiportal_course_unit} cu ON cu.id = cut.courseunitid
+                              JOIN {local_btiportal_intake_offering} o ON o.id = cut.offeringid AND o.status = 'active'
                               JOIN {user} usr ON usr.id = cut.userid AND usr.deleted = 0
-                              JOIN {course_sections} cs ON cs.id = cu.sectionid AND cs.course = cu.courseid
-                             WHERE cu.courseid = ?
+                              JOIN {course_sections} cs ON cs.id = o.sectionid AND cs.course = o.moodlecourseid
+                             WHERE o.moodlecourseid = ?
                                AND cut.status = 'active'
-                               AND cu.sectionid > 0
+                               AND o.sectionid > 0
                                AND cs.section > 0
                           ORDER BY cut.isprimary DESC, cut.id ASC";
             foreach ($DB->get_records_sql($academicsql, [$courseid]) as $row) {
                 $sectionid = (int)$row->sectionid;
-                $isprimary = !empty($row->isprimary);
-                // Non-primary academic rows only fill gaps; primary overwrites legacy.
-                if (isset($bysection[$sectionid]) && !$isprimary) {
-                    continue;
-                }
                 $name = trim($row->firstname . ' ' . $row->lastname);
-                $bysection[$sectionid] = [
+                $bysection[$sectionid . ':' . (int)$row->teacheruserid] = [
                     'courseid' => (int)$row->courseid,
                     'sectionid' => $sectionid,
                     'teacheruserid' => (int)$row->teacheruserid,
@@ -138,39 +118,31 @@ class unit_helper {
 
         $bykey = [];
 
-        $rows = $DB->get_records('local_btiportal_unit', ['teacheruserid' => $userid], 'courseid ASC, sectionid ASC');
-        foreach ($rows as $row) {
-            $courseid = (int)$row->courseid;
-            $sectionid = (int)$row->sectionid;
-            $bykey[$courseid . ':' . $sectionid] = [
-                'courseid' => $courseid,
-                'sectionid' => $sectionid,
-                'teacheruserid' => (int)$row->teacheruserid,
-            ];
-        }
-
         $dbman = $DB->get_manager();
-        if ($dbman->table_exists('local_btiportal_course_unit_teacher')
+        if ($dbman->table_exists('local_btiportal_intake_offering')
+                && $dbman->table_exists('local_btiportal_course_unit_teacher')
                 && $dbman->table_exists('local_btiportal_course_unit')) {
-            $sql = "SELECT cu.courseid, cu.sectionid, cut.userid AS teacheruserid
+            $sql = "SELECT cut.id AS assignmentid, o.moodlecourseid AS courseid, o.sectionid,
+                           cut.userid AS teacheruserid, o.id AS offeringid
                       FROM {local_btiportal_course_unit_teacher} cut
-                      JOIN {local_btiportal_course_unit} cu ON cu.id = cut.courseunitid
-                      JOIN {course_sections} cs ON cs.id = cu.sectionid AND cs.course = cu.courseid
+                      JOIN {local_btiportal_intake_offering} o ON o.id = cut.offeringid AND o.status = 'active'
+                      JOIN {course_sections} cs ON cs.id = o.sectionid AND cs.course = o.moodlecourseid
                      WHERE cut.userid = ?
                        AND cut.status = 'active'
-                       AND cu.courseid > 1
-                       AND cu.sectionid > 0
+                       AND o.moodlecourseid > 1
+                       AND o.sectionid > 0
                        AND cs.section > 0
-                  ORDER BY cu.courseid ASC, cu.sectionid ASC";
+                  ORDER BY o.moodlecourseid ASC, o.sectionid ASC";
             foreach ($DB->get_records_sql($sql, [$userid]) as $row) {
                 $courseid = (int)$row->courseid;
                 $sectionid = (int)$row->sectionid;
-                $key = $courseid . ':' . $sectionid;
+                $key = $courseid . ':' . $sectionid . ':' . (int)$row->offeringid;
                 if (!isset($bykey[$key])) {
                     $bykey[$key] = [
                         'courseid' => $courseid,
                         'sectionid' => $sectionid,
                         'teacheruserid' => (int)$row->teacheruserid,
+                        'offeringid' => (int)$row->offeringid,
                     ];
                 }
             }

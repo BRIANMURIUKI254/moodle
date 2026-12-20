@@ -19,10 +19,12 @@ class update_programme extends external_api {
             'code' => new external_value(PARAM_TEXT, 'Programme code', VALUE_DEFAULT, ''),
             'name' => new external_value(PARAM_TEXT, 'Programme name', VALUE_DEFAULT, ''),
             'description' => new external_value(PARAM_RAW, 'Description', VALUE_DEFAULT, ''),
+            'accreditation' => new external_value(PARAM_RAW, 'Accreditation body and details', VALUE_DEFAULT, ''),
             'departmentid' => new external_value(PARAM_INT, 'Owning department id', VALUE_DEFAULT, -1),
             'moodlecategoryid' => new external_value(PARAM_INT, 'Moodle category', VALUE_DEFAULT, -1),
             'status' => new external_value(PARAM_ALPHANUMEXT, 'Status', VALUE_DEFAULT, ''),
             'updatedescription' => new external_value(PARAM_BOOL, 'Apply description field', VALUE_DEFAULT, false),
+            'updateaccreditation' => new external_value(PARAM_BOOL, 'Apply accreditation field', VALUE_DEFAULT, false),
             'awardtype' => new external_value(PARAM_ALPHANUMEXT, 'Award type', VALUE_DEFAULT, ''),
             'duration' => new external_value(PARAM_FLOAT, 'Nominal duration', VALUE_DEFAULT, -1),
             'durationunit' => new external_value(PARAM_ALPHANUMEXT, 'Duration unit', VALUE_DEFAULT, ''),
@@ -32,13 +34,14 @@ class update_programme extends external_api {
         int $id, string $code = '', string $name = '', string $description = '',
         int $departmentid = -1, int $moodlecategoryid = -1, string $status = '',
         bool $updatedescription = false, string $awardtype = '', float $duration = -1,
-        string $durationunit = ''
+        string $durationunit = '', string $accreditation = '', bool $updateaccreditation = false
     ): array {
         global $USER;
         self::validate_parameters(self::execute_parameters(), [
             'id' => $id, 'code' => $code, 'name' => $name, 'description' => $description,
             'departmentid' => $departmentid, 'moodlecategoryid' => $moodlecategoryid,
             'status' => $status, 'updatedescription' => $updatedescription,
+            'accreditation' => $accreditation, 'updateaccreditation' => $updateaccreditation,
             'awardtype' => $awardtype, 'duration' => $duration, 'durationunit' => $durationunit,
         ]);
         academic_auth_helper::require_manage_academic();
@@ -46,6 +49,7 @@ class update_programme extends external_api {
         if ($code !== '') { $input['code'] = $code; }
         if ($name !== '') { $input['name'] = $name; }
         if ($updatedescription) { $input['description'] = $description; }
+        if ($updateaccreditation) { $input['accreditation'] = $accreditation; }
         if ($departmentid >= 0) { $input['departmentid'] = $departmentid; }
         if ($moodlecategoryid >= 0) { $input['moodlecategoryid'] = $moodlecategoryid; }
         if ($status !== '') { $input['status'] = $status; }

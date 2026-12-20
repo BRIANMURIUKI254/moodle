@@ -54,11 +54,13 @@ class exam_monitor_helper {
         $cm = get_coursemodule_from_instance('quiz', $attempt->quiz, 0, false, MUST_EXIST);
 
         $flag = self::get_or_create_flag((int)$attempt->quiz, $attemptid, (int)$attempt->userid);
+        $offering = intake_offering_helper::get_for_course((int)$cm->course);
         $now = time();
         $id = $DB->insert_record('local_btiportal_exam_event', (object)[
             'quizid' => (int)$attempt->quiz,
             'cmid' => (int)$cm->id,
             'courseid' => (int)$cm->course,
+            'offeringid' => $offering ? (int)$offering->id : 0,
             'attemptid' => $attemptid,
             'userid' => (int)$attempt->userid,
             'eventtype' => $eventtype,
@@ -185,6 +187,7 @@ class exam_monitor_helper {
                 'id' => (int)$r->id,
                 'quizid' => (int)$r->quizid,
                 'cmid' => (int)$r->cmid,
+                'offeringid' => (int)($r->offeringid ?? 0),
                 'attemptid' => (int)$r->attemptid,
                 'userid' => (int)$r->userid,
                 'eventtype' => (string)$r->eventtype,
@@ -200,10 +203,20 @@ class exam_monitor_helper {
         global $DB;
         $existing = $DB->get_record('local_btiportal_exam_flag', ['attemptid' => $attemptid]);
         if ($existing) {
+            $cm = get_coursemodule_from_instance('quiz', $quizid, 0, false, MUST_EXIST);
+            $offering = intake_offering_helper::get_for_course((int)$cm->course);
+            if ($offering && (int)($existing->offeringid ?? 0) !== (int)$offering->id) {
+                $existing->offeringid = (int)$offering->id;
+                $existing->timemodified = time();
+                $DB->update_record('local_btiportal_exam_flag', $existing);
+            }
             return $existing;
         }
+        $cm = get_coursemodule_from_instance('quiz', $quizid, 0, false, MUST_EXIST);
+        $offering = intake_offering_helper::get_for_course((int)$cm->course);
         $id = $DB->insert_record('local_btiportal_exam_flag', (object)[
             'quizid' => $quizid,
+            'offeringid' => $offering ? (int)$offering->id : 0,
             'attemptid' => $attemptid,
             'userid' => $userid,
             'warningcount' => 0,
@@ -228,8 +241,23 @@ class exam_monitor_helper {
         }
         $cm = get_coursemodule_from_instance('quiz', $attempt->quiz, 0, false, MUST_EXIST);
         $context = \context_module::instance($cm->id);
+        if (intake_offering_helper::is_master_course((int)$cm->course)) {
+            throw new \moodle_exception('nopermissions', 'error', '', 'exam belongs to a master course, not an intake offering');
+        }
         $isowner = (int)$attempt->userid === $userid;
-        $isteacher = has_capability('mod/quiz:viewreports', $context) || is_siteadmin($userid);
+        $offering = intake_offering_helper::get_for_course((int)$cm->course);
+        if (!$offering && !is_siteadmin($userid)) {
+            throw new \moodle_exception('nopermissions', 'error', '', 'exam is not linked to an intake offering');
+        }
+        if ($offering && $isowner) {
+            $profile = student_profile_helper::get_by_userid($userid);
+            $isowner = (int)($profile['programmecohortid'] ?? 0) === (int)$offering->programmecohortid;
+        }
+        $isteacher = $offering
+            ? (is_siteadmin($userid) || $DB->record_exists('local_btiportal_course_unit_teacher', [
+                'offeringid' => (int)$offering->id, 'userid' => $userid, 'status' => 'active',
+            ]))
+            : (has_capability('mod/quiz:viewreports', $context) || is_siteadmin($userid));
         if (!$isowner && !$isteacher) {
             throw new \moodle_exception('nopermissions', 'error', '', 'exam attempt');
         }

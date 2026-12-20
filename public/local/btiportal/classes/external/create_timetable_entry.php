@@ -34,6 +34,8 @@ class create_timetable_entry extends external_api {
             'meetinglink' => new external_value(PARAM_RAW, 'meeting link', VALUE_DEFAULT, ''),
             'allowwarningoverride' => new external_value(PARAM_BOOL, 'allowwarningoverride', VALUE_DEFAULT, false),
             'overridereason' => new external_value(PARAM_TEXT, 'overridereason', VALUE_DEFAULT, ''),
+            'startdate' => new external_value(PARAM_INT, 'First scheduled date', VALUE_DEFAULT, 0),
+            'enddate' => new external_value(PARAM_INT, 'Last scheduled date', VALUE_DEFAULT, 0),
         ]);
     }
 
@@ -56,11 +58,13 @@ class create_timetable_entry extends external_api {
         string $notes = '',
         string $meetinglink = '',
         bool $allowwarningoverride = false,
-        string $overridereason = ''
+        string $overridereason = '',
+        int $startdate = 0,
+        int $enddate = 0
     ): array {
         global $USER;
         $params = self::validate_parameters(self::execute_parameters(), compact(
-            'departmentid', 'sessiondate', 'starttime', 'endtime', 'programmeid', 'programmecohortid', 'courseunitid',
+            'departmentid', 'sessiondate', 'startdate', 'enddate', 'starttime', 'endtime', 'programmeid', 'programmecohortid', 'courseunitid',
             'moodlecourseid', 'lecturerid', 'academicyearid', 'semesterid', 'room', 'deliverymode',
             'recurrence', 'status', 'notes', 'meetinglink', 'allowwarningoverride', 'overridereason'
         ));

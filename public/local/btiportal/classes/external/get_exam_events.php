@@ -41,6 +41,7 @@ class get_exam_events extends external_api {
                 'id' => new external_value(PARAM_INT, 'Id'),
                 'quizid' => new external_value(PARAM_INT, 'Quiz'),
                 'cmid' => new external_value(PARAM_INT, 'CM'),
+                'offeringid' => new external_value(PARAM_INT, 'Intake offering'),
                 'attemptid' => new external_value(PARAM_INT, 'Attempt'),
                 'userid' => new external_value(PARAM_INT, 'User'),
                 'eventtype' => new external_value(PARAM_ALPHANUMEXT, 'Type'),

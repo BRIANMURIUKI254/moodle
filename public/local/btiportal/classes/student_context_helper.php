@@ -61,6 +61,23 @@ class student_context_helper {
                 $feeintakeid
             );
         }
+        $shortcourserun = $feeintakeid > 0
+            ? short_course_run_helper::get_for_intake($feeintakeid)
+            : null;
+        if ($shortcourserun) {
+            $intakerow = programme_cohort_helper::get($feeintakeid);
+            if (!$application || (int)$application->programmeid !== $feeprogrammeid
+                    || !$intakerow || (int)$intakerow['programmeid'] !== $feeprogrammeid) {
+                $shortcourserun = null;
+            }
+        }
+        $isshortprogramme = $feeprogrammeid > 0
+            && short_course_run_helper::is_short_programme($feeprogrammeid);
+        if ($isshortprogramme) {
+            // Short-course deposits are handled by their intake fee record, not the semester gate.
+            $allowed = true;
+            $reason = null;
+        }
         $coursepaid = 0;
         $coursecurrency = strtoupper((string)($initialcoursefee['currency'] ?: 'KES'));
         $paymentcurrency = strtoupper(fees_fx_helper::collection_currency());
@@ -164,6 +181,29 @@ class student_context_helper {
             }
         }
 
+        $depositamount = 0;
+        if ($shortcourserun) {
+            $shortpayments = short_course_run_helper::paid_for_application(
+                $userid,
+                (string)$application->applicationreference,
+                $feeintakeid,
+                (string)$shortcourserun['currency']
+            );
+            $coursepaid = (int)$shortpayments['paid'];
+            $coursecurrency = strtoupper((string)$shortcourserun['currency']);
+            $depositamount = (int)$shortcourserun['depositamount'];
+            $initialcoursefee['amount'] = (int)$shortcourserun['totalfeeamount'];
+            $initialcoursefee['currency'] = (string)$shortcourserun['currency'];
+            $courseattempt = !empty($shortpayments['latest'])
+                ? (object)['timemodified' => (int)$shortpayments['latest']]
+                : null;
+        } else if ($isshortprogramme) {
+            // Do not present semester fees or programme defaults as a saved short-course bill.
+            $initialcoursefee = [
+                'amount' => 0,
+                'currency' => programme_fees_helper::currency_for_programme($feeprogrammeid),
+            ];
+        }
         $courseamount = max(0, (int)$initialcoursefee['amount']);
         if ($coursepaid > 0 && $coursecurrency !== strtoupper((string)$initialcoursefee['currency'])) {
             $presented = fees_fx_helper::present_minor($courseamount, (string)$initialcoursefee['currency']);
@@ -205,12 +245,34 @@ class student_context_helper {
                 'paid' => $courseispaid,
                 'currency' => $coursecurrency,
                 'paid_at' => $courseattempt ? (int)$courseattempt->timemodified : null,
+                'delivery_model' => $isshortprogramme ? 'short_course' : 'semester_based',
+                'deposit_amount' => $depositamount,
+                'configured' => !$isshortprogramme || $shortcourserun !== null,
             ],
             'access' => [
                 'allowed' => $allowed ? true : false,
                 'reason' => $reason,
             ],
         ];
+
+        if ($isshortprogramme) {
+            $intakerow = programme_cohort_helper::get($feeintakeid);
+            $context['short_course'] = [
+                'intake_id' => $feeintakeid,
+                'intake_name' => (string)($intakerow['name'] ?? 'Intake not linked'),
+                'course_id' => (int)($shortcourserun['courseid'] ?? 0),
+                'startdate' => (int)($intakerow['startdate'] ?? 0),
+                'enddate' => (int)($intakerow['enddate'] ?? 0),
+                'total_fee' => (int)($shortcourserun['totalfeeamount'] ?? 0),
+                'deposit_amount' => $depositamount,
+                'paid_amount' => $coursepaid,
+                'balance' => $shortcourserun
+                    ? max(0, (int)$shortcourserun['totalfeeamount'] - $coursepaid)
+                    : 0,
+                'currency' => strtoupper((string)($shortcourserun['currency'] ?? $initialcoursefee['currency'])),
+                'setup_required' => $shortcourserun === null || (int)$shortcourserun['courseid'] <= 1,
+            ];
+        }
 
         try {
             $intake = intake_display_helper::for_user($userid);

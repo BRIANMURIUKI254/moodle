@@ -19,18 +19,26 @@ class get_unit_gradebook extends external_api {
         return new external_function_parameters([
             'courseid' => new external_value(PARAM_INT, 'Course id'),
             'unitid' => new external_value(PARAM_INT, 'Unit id (Moodle course_sections.id)'),
+            'offeringid' => new external_value(PARAM_INT, 'Intake offering id', VALUE_DEFAULT, 0),
         ]);
     }
 
-    public static function execute(int $courseid, int $unitid): array {
+    public static function execute(int $courseid, int $unitid, int $offeringid = 0): array {
         global $USER;
 
         $params = self::validate_parameters(self::execute_parameters(), [
             'courseid' => $courseid,
             'unitid' => $unitid,
+            'offeringid' => $offeringid,
         ]);
         $courseid = (int)$params['courseid'];
         $unitid = (int)$params['unitid'];
+        $offeringid = (int)$params['offeringid'];
+        $offering = \local_btiportal\intake_offering_helper::get_for_course($courseid);
+        if (!$offering || \local_btiportal\intake_offering_helper::is_master_course($courseid)
+                || ($offeringid > 0 && $offeringid !== (int)$offering->id)) {
+            throw new \moodle_exception('nopermissions', 'error', '', 'results require the selected intake offering');
+        }
 
         $context = \context_course::instance($courseid);
         self::validate_context($context);
@@ -87,6 +95,7 @@ class get_unit_gradebook extends external_api {
 
         return new external_single_structure([
             'courseid' => new external_value(PARAM_INT, 'Course id'),
+            'offeringid' => new external_value(PARAM_INT, 'Intake offering id'),
             'unitid' => new external_value(PARAM_INT, 'Unit id'),
             'coursename' => new external_value(PARAM_TEXT, 'Course name'),
             'students' => new external_multiple_structure(

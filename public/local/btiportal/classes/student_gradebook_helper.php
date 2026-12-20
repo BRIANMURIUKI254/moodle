@@ -28,6 +28,15 @@ class student_gradebook_helper {
         $courses = enrol_get_users_courses($userid, true, 'id,fullname,shortname,showgrades,visible');
         foreach ($courses as $course) {
             $courseid = (int)$course->id;
+            $offering = intake_offering_helper::get_for_course($courseid);
+            if ($offering) {
+                $profile = student_profile_helper::get_by_userid($userid);
+                if ((int)($profile['programmecohortid'] ?? 0) !== (int)$offering->programmecohortid) {
+                    continue;
+                }
+            } else if (intake_offering_helper::is_master_course($courseid)) {
+                continue;
+            }
             if ($courseid <= SITEID || empty($course->showgrades)
                     || !can_access_course($course, $userid, 'moodle/grade:view', true)) {
                 continue;

@@ -307,7 +307,7 @@ class timetable_helper {
             return [];
         }
         $params = ['lecturerid' => $lecturerid];
-        $where = "status <> 'archived' AND lecturerid = :lecturerid";
+        $where = "status <> 'archived' AND lecturerid = :lecturerid AND offeringid > 0";
         foreach (['courseunitid', 'moodlecourseid', 'academicyearid', 'semesterid'] as $key) {
             if (!empty($filters[$key])) {
                 $where .= " AND {$key} = :{$key}";
@@ -328,6 +328,13 @@ class timetable_helper {
             0,
             academic_constants::LIST_LIMIT
         );
+        $rows = array_filter($rows, static function($row) use ($lecturerid, $DB): bool {
+            return $DB->record_exists('local_btiportal_course_unit_teacher', [
+                'offeringid' => (int)$row->offeringid,
+                'userid' => $lecturerid,
+                'status' => 'active',
+            ]);
+        });
         $out = [];
         foreach ($rows as $row) {
             $out[] = self::format($row);
@@ -401,8 +408,10 @@ class timetable_helper {
         global $DB;
         $intakeid = student_intake_helper::resolve_programme_cohort_id($studentid);
         if ($intakeid > 0 && $DB->get_manager()->field_exists('local_btiportal_timetable', 'programmecohortid')) {
-            $where .= ' AND (programmecohortid = :studentprogrammecohortid OR programmecohortid = 0)';
+            $where .= ' AND programmecohortid = :studentprogrammecohortid AND offeringid > 0';
             $params['studentprogrammecohortid'] = $intakeid;
+        } else {
+            return [];
         }
 
         foreach (['courseunitid', 'moodlecourseid'] as $key) {
@@ -411,10 +420,10 @@ class timetable_helper {
                 $params[$key] = (int)$filters[$key];
             }
         }
-        // Period filters: match the requested period OR entries left unscoped (0).
+        // Period filters on student reads are exact; unscoped legacy rows are hidden.
         foreach (['academicyearid', 'semesterid'] as $key) {
             if (!empty($filters[$key])) {
-                $where .= " AND ({$key} = :{$key} OR {$key} = 0)";
+                $where .= " AND {$key} = :{$key}";
                 $params[$key] = (int)$filters[$key];
             }
         }
@@ -541,6 +550,11 @@ class timetable_helper {
         );
 
         foreach ($candidates as $other) {
+            $rangestart = max((int)($data['startdate'] ?? $data['sessiondate']), (int)($other->startdate ?? $other->sessiondate));
+            $rangeend = min((int)($data['enddate'] ?? $data['sessiondate']), (int)($other->enddate ?? $other->sessiondate));
+            if ($rangestart <= 0 || $rangeend < $rangestart) {
+                continue;
+            }
             $otherdays = self::parse_weekdays((string)$other->recurrence);
             if (!$otherdays) {
                 $otherdays = [self::weekday_from_unix((int)$other->sessiondate)];
@@ -554,6 +568,9 @@ class timetable_helper {
             if (!($mystarttod < $otherendtod && $myendtod > $otherstarttod)) {
                 continue;
             }
+            if (!self::shared_weekday_in_range($mydays, $otherdays, $rangestart, $rangeend)) {
+                continue;
+            }
 
             if ((int)$data['lecturerid'] > 0 && (int)$other->lecturerid === (int)$data['lecturerid']) {
                 $conflicts[] = [
@@ -563,11 +580,12 @@ class timetable_helper {
                     'entryid' => (int)$other->id,
                 ];
             }
-            if ((int)$data['courseunitid'] > 0 && (int)$other->courseunitid === (int)$data['courseunitid']) {
+            if ((int)$data['programmecohortid'] > 0
+                    && (int)$other->programmecohortid === (int)$data['programmecohortid']) {
                 $conflicts[] = [
                     'severity' => self::CONFLICT_BLOCKING,
-                    'type' => 'course_unit_overlap',
-                    'message' => 'Course Unit has an overlapping timetable entry on a shared weekday',
+                    'type' => 'intake_overlap',
+                    'message' => 'This intake has another session at an overlapping time',
                     'entryid' => (int)$other->id,
                 ];
             }
@@ -623,10 +641,22 @@ class timetable_helper {
         return $conflicts;
     }
 
-    /**
-     * @return array{errors:list,data?:array}
-     */
+    /** Whether at least one shared weekday occurs inside the overlapping date range. */
+    private static function shared_weekday_in_range(array $left, array $right, int $start, int $end): bool {
+        $days = array_intersect($left, $right);
+        if (!$days || $start <= 0 || $end < $start) {
+            return false;
+        }
+        for ($day = $start; $day <= $end; $day += DAYSECS) {
+            if (in_array(self::weekday_from_unix($day), $days, true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static function parse_input(array $input, bool $partial = false): array {
+        global $DB;
         $errors = [];
         $departmentid = (int)($input['departmentid'] ?? 0);
         if ($departmentid <= 0) {
@@ -679,7 +709,9 @@ class timetable_helper {
         }
 
         $courseunitid = (int)($input['courseunitid'] ?? 0);
-        if ($courseunitid > 0) {
+        if ($courseunitid <= 0) {
+            $errors[] = ['field' => 'courseunitid', 'message' => 'Course unit is required'];
+        } else {
             global $DB;
             if ($DB->get_manager()->table_exists('local_btiportal_course_unit')
                 && !$DB->record_exists('local_btiportal_course_unit', ['id' => $courseunitid])) {
@@ -689,7 +721,9 @@ class timetable_helper {
 
         $programmecohortid = (int)($input['programmecohortid'] ?? 0);
         $programmeid = (int)($input['programmeid'] ?? 0);
-        if ($programmecohortid > 0) {
+        if ($programmecohortid <= 0) {
+            $errors[] = ['field' => 'programmecohortid', 'message' => 'Admissions intake is required'];
+        } else {
             global $DB;
             if ($DB->get_manager()->field_exists('local_btiportal_timetable', 'programmecohortid')) {
                 $cohort = programme_cohort_helper::get($programmecohortid);
@@ -700,9 +734,53 @@ class timetable_helper {
                 } else if ($programmeid <= 0) {
                     $programmeid = (int)$cohort['programmeid'];
                 }
+                $unitrow = $DB->get_record('local_btiportal_course_unit', ['id' => $courseunitid], 'programmeid', IGNORE_MISSING);
+                if ($cohort && $unitrow && (int)$unitrow->programmeid !== (int)$cohort['programmeid']) {
+                    $errors[] = ['field' => 'courseunitid', 'message' => 'Course unit and intake must belong to the same programme'];
+                }
             } else {
                 $programmecohortid = 0;
             }
+        }
+
+        $offering = false;
+        if ($programmecohortid > 0 && $courseunitid > 0) {
+            if ($moodlecourseid <= 1) {
+                $errors[] = ['field' => 'moodlecourseid', 'message' => 'Select the Moodle course created for this intake offering'];
+            } else {
+                $offering = $DB->get_record('local_btiportal_intake_offering', [
+                'programmecohortid' => $programmecohortid,
+                'courseunitid' => $courseunitid,
+                'moodlecourseid' => $moodlecourseid,
+                'status' => 'active',
+                ], '*', IGNORE_MISSING);
+                if (!$offering) {
+                    $errors[] = ['field' => 'moodlecourseid', 'message' => 'Select the Moodle course created for this intake offering'];
+                } else {
+                    foreach (['academicyearid', 'semesterid'] as $periodfield) {
+                        $provided = (int)($input[$periodfield] ?? 0);
+                        if ($provided > 0 && $provided !== (int)$offering->$periodfield) {
+                            $errors[] = ['field' => $periodfield, 'message' => 'Academic period does not match the selected intake offering'];
+                        }
+                    }
+                    $input['academicyearid'] = (int)$offering->academicyearid;
+                    $input['semesterid'] = (int)$offering->semesterid;
+                }
+            }
+        }
+
+        $startdate = (int)($input['startdate'] ?? 0);
+        $enddate = (int)($input['enddate'] ?? 0);
+        if ($weekdays) {
+            if ($startdate <= 0 || $enddate < $startdate) {
+                $errors[] = ['field' => 'enddate', 'message' => 'Recurring sessions need a valid start and end date'];
+            }
+            if ($startdate > 0) {
+                $sessiondate = $startdate;
+            }
+        } else {
+            $startdate = $sessiondate;
+            $enddate = $sessiondate;
         }
 
         if ($errors) {
@@ -713,11 +791,14 @@ class timetable_helper {
                 'departmentid' => $departmentid,
                 'programmeid' => $programmeid,
                 'courseunitid' => $courseunitid,
+                'offeringid' => $offering ? (int)$offering->id : 0,
                 'moodlecourseid' => $moodlecourseid,
                 'lecturerid' => (int)($input['lecturerid'] ?? 0),
                 'academicyearid' => (int)($input['academicyearid'] ?? 0),
                 'semesterid' => (int)($input['semesterid'] ?? 0),
                 'sessiondate' => $sessiondate,
+                'startdate' => $startdate,
+                'enddate' => $enddate,
                 'starttime' => $starttime,
                 'endtime' => $endtime,
                 'room' => substr(trim((string)($input['room'] ?? '')), 0, 128),
@@ -757,9 +838,9 @@ class timetable_helper {
                 "SELECT u.id, u.firstname, u.lastname
                    FROM {local_btiportal_course_unit_teacher} cut
                    JOIN {user} u ON u.id = cut.userid AND u.deleted = 0
-                  WHERE cut.courseunitid = :cuid AND cut.isprimary = 1
+                  WHERE cut.courseunitid = :cuid AND cut.offeringid = :offeringid AND cut.isprimary = 1
                ORDER BY cut.id ASC",
-                ['cuid' => (int)$row->courseunitid],
+                ['cuid' => (int)$row->courseunitid, 'offeringid' => (int)($row->offeringid ?? 0)],
                 IGNORE_MULTIPLE
             );
             if ($teacher) {
@@ -768,11 +849,15 @@ class timetable_helper {
             }
         }
 
+        $sessiondate = (int)$row->sessiondate;
+        $startdate = (int)($row->startdate ?? 0);
+        $enddate = (int)($row->enddate ?? 0);
         return [
             'id' => (int)$row->id,
             'departmentid' => (int)$row->departmentid,
             'programmeid' => (int)$row->programmeid,
             'programmecohortid' => (int)($row->programmecohortid ?? 0),
+            'offeringid' => (int)($row->offeringid ?? 0),
             'courseunitid' => (int)$row->courseunitid,
             'moodlecourseid' => (int)$row->moodlecourseid,
             'lecturerid' => $lecturerid,
@@ -780,6 +865,8 @@ class timetable_helper {
             'academicyearid' => (int)$row->academicyearid,
             'semesterid' => (int)$row->semesterid,
             'sessiondate' => (int)$row->sessiondate,
+            'startdate' => $startdate > 0 ? $startdate : $sessiondate,
+            'enddate' => $enddate > 0 ? $enddate : $sessiondate,
             'starttime' => (int)$row->starttime,
             'endtime' => (int)$row->endtime,
             'room' => (string)$row->room,
@@ -809,6 +896,7 @@ class timetable_helper {
             'departmentid' => new \core_external\external_value(PARAM_INT, 'departmentid'),
             'programmeid' => new \core_external\external_value(PARAM_INT, 'programmeid'),
             'programmecohortid' => new \core_external\external_value(PARAM_INT, 'Admissions intake id (0 = all)', VALUE_DEFAULT, 0),
+            'offeringid' => new \core_external\external_value(PARAM_INT, 'Intake offering id'),
             'courseunitid' => new \core_external\external_value(PARAM_INT, 'courseunitid'),
             'moodlecourseid' => new \core_external\external_value(PARAM_INT, 'moodlecourseid'),
             'lecturerid' => new \core_external\external_value(PARAM_INT, 'lecturerid'),
@@ -816,6 +904,8 @@ class timetable_helper {
             'academicyearid' => new \core_external\external_value(PARAM_INT, 'academicyearid'),
             'semesterid' => new \core_external\external_value(PARAM_INT, 'semesterid'),
             'sessiondate' => new \core_external\external_value(PARAM_INT, 'sessiondate unix day'),
+            'startdate' => new \core_external\external_value(PARAM_INT, 'First scheduled date'),
+            'enddate' => new \core_external\external_value(PARAM_INT, 'Last scheduled date'),
             'starttime' => new \core_external\external_value(PARAM_INT, 'starttime'),
             'endtime' => new \core_external\external_value(PARAM_INT, 'endtime'),
             'room' => new \core_external\external_value(PARAM_TEXT, 'room'),

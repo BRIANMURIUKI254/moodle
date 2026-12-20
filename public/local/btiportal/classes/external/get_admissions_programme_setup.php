@@ -48,6 +48,12 @@ class get_admissions_programme_setup extends external_api {
             'registrationFeeMinor' => new external_value(PARAM_INT, 'override minor'),
             'initialCourseFeeMinor' => new external_value(PARAM_INT, 'override minor'),
             'paymentArrangement' => new external_value(PARAM_TEXT, 'notes'),
+            'curriculumId' => new external_value(PARAM_INT, 'Curriculum id', VALUE_OPTIONAL),
+            'shortCourseTotalFeeMinor' => new external_value(PARAM_INT, 'Short-course total fee in minor units'),
+            'shortCourseDepositMinor' => new external_value(PARAM_INT, 'Required short-course deposit in minor units'),
+            'shortCourseCurrency' => new external_value(PARAM_ALPHA, 'Short-course intake currency'),
+            'shortCourseMasterCourseId' => new external_value(PARAM_INT, 'Master Moodle course id'),
+            'shortCourseCourseId' => new external_value(PARAM_INT, 'Provisioned Moodle course id'),
         ]);
         $cohort = new external_single_structure([
             'id' => new external_value(PARAM_INT, 'id'),
@@ -66,6 +72,7 @@ class get_admissions_programme_setup extends external_api {
             'duration' => new external_value(PARAM_FLOAT, 'duration'),
             'durationunit' => new external_value(PARAM_ALPHANUMEXT, 'durationunit'),
             'durationText' => new external_value(PARAM_TEXT, 'durationText'),
+            'deliveryModel' => new external_value(PARAM_ALPHANUMEXT, 'short_course|semester_based'),
         ]);
         return new external_single_structure([
             'ok' => new external_value(PARAM_BOOL, 'ok'),

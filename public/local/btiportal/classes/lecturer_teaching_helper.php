@@ -35,10 +35,14 @@ class lecturer_teaching_helper {
         }
 
         $sql = "SELECT t.*, cu.code AS unitcode, cu.name AS unitname, cu.programmeid,
-                       cu.curriculumid, cu.yearofstudy, cu.semestersequence, cu.courseid AS moodlecourseid,
-                       cu.sectionid AS moodlesectionid, cu.status AS unitstatus, p.departmentid
+                       cu.curriculumid, cu.yearofstudy, cu.semestersequence,
+                       o.moodlecourseid AS moodlecourseid,
+                       o.sectionid AS moodlesectionid,
+                       o.programmecohortid AS offeringintakeid,
+                       cu.status AS unitstatus, p.departmentid
                   FROM {local_btiportal_course_unit_teacher} t
                   JOIN {local_btiportal_course_unit} cu ON cu.id = t.courseunitid
+                  JOIN {local_btiportal_intake_offering} o ON o.id = t.offeringid
              LEFT JOIN {local_btiportal_programme} p ON p.id = cu.programmeid
                  WHERE {$where}
               ORDER BY t.status ASC, cu.code ASC, t.id ASC";
@@ -61,6 +65,8 @@ class lecturer_teaching_helper {
             $out[] = [
                 'id' => (int)$row->id,
                 'courseunitid' => (int)$row->courseunitid,
+                'offeringid' => (int)($row->offeringid ?? 0),
+                'programmecohortid' => (int)($row->offeringintakeid ?? 0),
                 'userid' => (int)$row->userid,
                 'teachingrole' => (string)$row->teachingrole,
                 'isprimary' => (int)$row->isprimary,
@@ -102,14 +108,17 @@ class lecturer_teaching_helper {
         global $DB;
 
         $params = [];
-        $where = "t.status = 'active'";
+        $where = "t.status = 'active' AND t.offeringid > 0";
         if ($userid > 0) {
             $where .= ' AND t.userid = :userid';
             $params['userid'] = $userid;
         }
-        $sql = "SELECT t.id, t.userid, t.courseunitid, cu.code AS unitcode, cu.name AS unitname, cu.courseid
+        $sql = "SELECT t.id, t.userid, t.courseunitid,
+                       o.moodlecourseid AS courseid,
+                       cu.code AS unitcode, cu.name AS unitname
                   FROM {local_btiportal_course_unit_teacher} t
                   JOIN {local_btiportal_course_unit} cu ON cu.id = t.courseunitid
+                  JOIN {local_btiportal_intake_offering} o ON o.id = t.offeringid AND o.status = 'active'
                  WHERE {$where}
               ORDER BY cu.code ASC, t.id ASC";
         $rows = $DB->get_records_sql($sql, $params, 0, academic_constants::LIST_LIMIT);
@@ -340,6 +349,14 @@ class lecturer_teaching_helper {
             if ($cid <= SITEID) {
                 continue;
             }
+            $offering = intake_offering_helper::get_for_course($cid);
+            if (!$offering || !$DB->record_exists('local_btiportal_course_unit_teacher', [
+                'offeringid' => (int)$offering->id,
+                'userid' => $userid,
+                'status' => 'active',
+            ])) {
+                continue;
+            }
 
             $context = \context_course::instance($cid, IGNORE_MISSING);
             if (!$context) {
@@ -386,51 +403,32 @@ class lecturer_teaching_helper {
         return array_slice($out, 0, academic_constants::LIST_LIMIT);
     }
 
-    /**
-     * Active programme container Moodle courses eligible for admin lecturer assignment.
-     * Programme finals use unitid = 0 on the container course — not curriculum unit teaching.
-     * Does not require the lecturer to already hold a Moodle enrolment on the course.
-     *
-     * @return list<array>
-     */
+    /** Active intake course offerings available for lecturer placement. */
     public static function list_assignable_programme_moodle_courses(): array {
         global $DB;
-
-        if (!$DB->get_manager()->table_exists('local_btiportal_programme')) {
-            return [];
-        }
-
-        $programmes = $DB->get_records_select(
-            'local_btiportal_programme',
-            'status = :status',
-            ['status' => 'active'],
-            'name ASC, code ASC',
-            'id,code,name,containercourseid,status'
-        );
-
+        $sql = "SELECT o.id AS offeringid, o.programmeid, o.programmecohortid,
+                       o.moodlecourseid AS courseid, p.code AS programmecode, p.name AS programmename,
+                       c.fullname, c.shortname, c.visible
+                  FROM {local_btiportal_intake_offering} o
+                  JOIN {local_btiportal_programme} p ON p.id = o.programmeid
+                  JOIN {course} c ON c.id = o.moodlecourseid
+                 WHERE o.status = 'active' AND o.moodlecourseid > 1 AND p.status = 'active'
+              ORDER BY p.name ASC, p.code ASC, o.programmecohortid ASC, o.id ASC";
+        $rows = $DB->get_records_sql($sql, [], 0, academic_constants::LIST_LIMIT);
         $out = [];
-        $seen = [];
-        foreach ($programmes as $programme) {
-            $course = self::resolve_programme_container_moodle_course($programme);
-            if (!$course) {
-                continue;
-            }
-            $courseid = (int)$course->id;
-            if ($courseid <= 1 || isset($seen[$courseid])) {
-                continue;
-            }
-            $seen[$courseid] = true;
+        foreach ($rows as $row) {
             $out[] = [
-                'courseid' => $courseid,
-                'programmeid' => (int)$programme->id,
-                'programmecode' => (string)$programme->code,
-                'programmename' => (string)$programme->name,
-                'fullname' => (string)$course->fullname,
-                'shortname' => (string)$course->shortname,
-                'visible' => (int)$course->visible,
+                'courseid' => (int)$row->courseid,
+                'offeringid' => (int)$row->offeringid,
+                'programmecohortid' => (int)$row->programmecohortid,
+                'programmeid' => (int)$row->programmeid,
+                'programmecode' => (string)$row->programmecode,
+                'programmename' => (string)$row->programmename,
+                'fullname' => (string)$row->fullname,
+                'shortname' => (string)$row->shortname,
+                'visible' => (int)$row->visible,
             ];
         }
-
         return $out;
     }
 
@@ -494,7 +492,7 @@ class lecturer_teaching_helper {
             return [];
         }
 
-        $sql = "SELECT DISTINCT c.id AS courseid,
+        $sql = "SELECT DISTINCT c.id AS courseid, o.id AS offeringid, o.programmecohortid,
                        p.id AS programmeid,
                        p.code AS programmecode,
                        p.name AS programmename,
@@ -504,7 +502,8 @@ class lecturer_teaching_helper {
                   FROM {local_btiportal_course_unit_teacher} t
                   JOIN {local_btiportal_course_unit} cu ON cu.id = t.courseunitid
                   JOIN {local_btiportal_programme} p ON p.id = cu.programmeid
-                  JOIN {course} c ON c.id = p.containercourseid AND p.containercourseid > 1
+                  JOIN {local_btiportal_intake_offering} o ON o.id = t.offeringid AND o.status = 'active'
+                  JOIN {course} c ON c.id = o.moodlecourseid AND o.moodlecourseid > 1
                  WHERE t.userid = :userid
                    AND t.status = 'active'
                    AND cu.status = 'active'
@@ -520,6 +519,8 @@ class lecturer_teaching_helper {
         foreach ($rows as $row) {
             $out[] = [
                 'courseid' => (int)$row->courseid,
+                'offeringid' => (int)$row->offeringid,
+                'programmecohortid' => (int)$row->programmecohortid,
                 'programmeid' => (int)$row->programmeid,
                 'programmecode' => (string)$row->programmecode,
                 'programmename' => (string)$row->programmename,
@@ -591,87 +592,14 @@ class lecturer_teaching_helper {
             return false;
         }
 
-        $context = \context_course::instance($courseid, IGNORE_MISSING);
-        $roles = $context ? get_user_roles($context, $userid, false) : [];
-        $allroles = array_values(array_unique(array_map(
-            static fn($role) => (string)$role->shortname,
-            $roles
-        )));
-        $teachingroles = array_values(array_unique(array_filter(
-            $allroles,
-            static fn($shortname) => in_array($shortname, academic_constants::MOODLE_TEACHING_ROLES, true)
-        )));
-        $activeenrolmentend = enrol_get_enrolment_end($courseid, $userid);
-        if ($teachingroles && $activeenrolmentend !== false) {
-            error_log(sprintf(
-                '[local_btiportal] Course teaching authorization: outcome=authorized user=%d course=%d active_enrolment=1 course_roles=%s teaching_roles=%s active_until=%d',
-                $userid,
-                $courseid,
-                $allroles ? implode(',', $allroles) : 'none',
-                implode(',', $teachingroles),
-                (int)$activeenrolmentend
-            ));
-            return true;
+        $offering = intake_offering_helper::get_for_course($courseid);
+        if ($offering) {
+            return $DB->record_exists('local_btiportal_course_unit_teacher', [
+                'offeringid' => (int)$offering->id,
+                'userid' => $userid,
+                'status' => 'active',
+            ]);
         }
-
-        $rows = $DB->get_records_sql(
-            "SELECT e.id AS enrolid, e.status AS enrolstatus,
-                    ue.id AS enrolmentid, ue.status AS userenrolstatus, ue.timestart, ue.timeend
-               FROM {enrol} e
-          LEFT JOIN {user_enrolments} ue ON ue.enrolid = e.id AND ue.userid = :userid
-              WHERE e.courseid = :courseid
-           ORDER BY e.id ASC",
-            ['userid' => $userid, 'courseid' => $courseid]
-        );
-        $now = time();
-        $diagnostics = [];
-        $hasteachingrole = (bool)$teachingroles;
-        foreach ($rows as $row) {
-            $userenrolstatus = isset($row->userenrolstatus) ? (int)$row->userenrolstatus : null;
-            $timestart = isset($row->timestart) ? (int)$row->timestart : null;
-            $timeend = isset($row->timeend) ? (int)$row->timeend : null;
-            $reason = 'authorized';
-            if ((int)$row->enrolstatus !== ENROL_INSTANCE_ENABLED) {
-                $reason = 'enrol_instance_disabled';
-            } else if ($userenrolstatus === null) {
-                $reason = 'no_user_enrolment';
-            } else if ($userenrolstatus !== ENROL_USER_ACTIVE) {
-                $reason = 'user_enrolment_inactive';
-            } else if ($timestart !== null && $timestart > 0 && $timestart > $now) {
-                $reason = 'user_enrolment_not_started';
-            } else if ($timeend !== null && $timeend > 0 && $timeend <= $now) {
-                $reason = 'user_enrolment_expired';
-            } else if (!$hasteachingrole) {
-                $reason = 'no_authorized_course_role';
-            } else if ($activeenrolmentend === false) {
-                $reason = 'inactive_by_moodle_enrolment_api';
-            }
-            $diagnostics[] = sprintf(
-                'enrolid=%d,enrolstatus=%d,userenrolmentid=%d,userenrolstatus=%s,timestart=%s,timeend=%s,roles=%s,reason=%s',
-                (int)$row->enrolid,
-                (int)$row->enrolstatus,
-                (int)($row->enrolmentid ?? 0),
-                $userenrolstatus === null ? 'none' : (string)$userenrolstatus,
-                $timestart === null ? 'none' : (string)$timestart,
-                $timeend === null ? 'none' : (string)$timeend,
-                $teachingroles ? implode(',', $teachingroles) : 'none',
-                $reason
-            );
-        }
-
-        $failure = !$rows ? 'no_enrolment_instance' : ($hasteachingrole
-            ? 'no_active_user_enrolment'
-            : 'no_authorized_course_role');
-        error_log(sprintf(
-            '[local_btiportal] Course teaching authorization denied: outcome=denied user=%d course=%d reason=%s active_enrolment=%d course_roles=%s teaching_roles=%s details=%s',
-            $userid,
-            $courseid,
-            $failure,
-            $activeenrolmentend === false ? 0 : 1,
-            $allroles ? implode(',', $allroles) : 'none',
-            $teachingroles ? implode(',', $teachingroles) : 'none',
-            $diagnostics ? implode(';', $diagnostics) : 'no_rows'
-        ));
         return false;
     }
 
@@ -681,6 +609,13 @@ class lecturer_teaching_helper {
      * @throws \moodle_exception
      */
     public static function require_moodle_course_teacher(int $userid, int $courseid): void {
+        $offering = intake_offering_helper::get_for_course($courseid);
+        if (!$offering || intake_offering_helper::is_master_course($courseid)) {
+            throw new \moodle_exception('notcourseteacher', 'local_btiportal');
+        }
+        if (is_siteadmin($userid)) {
+            return;
+        }
         if (!self::user_teaches_moodle_course($userid, $courseid)) {
             throw new \moodle_exception('notcourseteacher', 'local_btiportal');
         }
@@ -694,15 +629,10 @@ class lecturer_teaching_helper {
         if ($userid <= 0 || $courseid <= 1) {
             return false;
         }
-        return $DB->record_exists_sql(
-            "SELECT 1
-               FROM {local_btiportal_course_unit_teacher} t
-               JOIN {local_btiportal_course_unit} cu ON cu.id = t.courseunitid
-              WHERE t.userid = :userid
-                AND t.status = 'active'
-                AND cu.courseid = :courseid",
-            ['userid' => $userid, 'courseid' => $courseid]
-        );
+        $offering = intake_offering_helper::get_for_course($courseid);
+        return $offering && $DB->record_exists('local_btiportal_course_unit_teacher', [
+            'offeringid' => (int)$offering->id, 'userid' => $userid, 'status' => 'active',
+        ]);
     }
 
     /**
@@ -811,6 +741,17 @@ class lecturer_teaching_helper {
         if ($courseid <= 0 || !$DB->record_exists('course', ['id' => $courseid])) {
             return ['ok' => false, 'errors' => [['field' => 'courseid', 'message' => 'Moodle course not found']]];
         }
+        $offering = intake_offering_helper::get_for_course($courseid);
+        if (!$offering || !$DB->record_exists('local_btiportal_course_unit_teacher', [
+            'offeringid' => (int)$offering->id,
+            'userid' => $userid,
+            'status' => 'active',
+        ])) {
+            return ['ok' => false, 'errors' => [[
+                'field' => 'courseid',
+                'message' => 'Create an active teacher assignment on this intake offering before enrolling the lecturer',
+            ]]];
+        }
 
         $role = $DB->get_record('role', ['shortname' => $roleshortname]);
         if (!$role) {
@@ -910,6 +851,8 @@ class lecturer_teaching_helper {
         return [
             'id' => new \core_external\external_value(PARAM_INT, 'id'),
             'courseunitid' => new \core_external\external_value(PARAM_INT, 'courseunitid'),
+            'offeringid' => new \core_external\external_value(PARAM_INT, 'Intake offering id'),
+            'programmecohortid' => new \core_external\external_value(PARAM_INT, 'Admissions intake id'),
             'userid' => new \core_external\external_value(PARAM_INT, 'userid'),
             'teachingrole' => new \core_external\external_value(PARAM_ALPHANUMEXT, 'teachingrole'),
             'isprimary' => new \core_external\external_value(PARAM_INT, 'isprimary'),
@@ -970,6 +913,8 @@ class lecturer_teaching_helper {
     public static function assignable_programme_moodle_structure_keys(): array {
         return [
             'courseid' => new \core_external\external_value(PARAM_INT, 'courseid'),
+            'offeringid' => new \core_external\external_value(PARAM_INT, 'Intake offering id'),
+            'programmecohortid' => new \core_external\external_value(PARAM_INT, 'Admissions intake id'),
             'programmeid' => new \core_external\external_value(PARAM_INT, 'programmeid'),
             'programmecode' => new \core_external\external_value(PARAM_TEXT, 'programmecode'),
             'programmename' => new \core_external\external_value(PARAM_TEXT, 'programmename'),

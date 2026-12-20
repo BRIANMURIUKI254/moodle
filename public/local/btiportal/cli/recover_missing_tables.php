@@ -162,8 +162,9 @@ $tables['local_btiportal_certificate'] = "
         completedat BIGINT NOT NULL,
         fileurl LONGTEXT,
         filename VARCHAR(255),
+        offeringid BIGINT NOT NULL DEFAULT 0,
         timecreated BIGINT NOT NULL,
-        UNIQUE KEY user_course_uq (userid, courseid),
+        UNIQUE KEY user_course_offering_uq (userid, courseid, offeringid),
         KEY courseid_idx (courseid),
         KEY userid_idx (userid)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
@@ -223,6 +224,7 @@ $tables['local_btiportal_programme'] = "
         code VARCHAR(50) NOT NULL,
         name VARCHAR(255) NOT NULL,
         description LONGTEXT,
+        accreditation LONGTEXT,
         departmentid BIGINT NOT NULL DEFAULT 0,
         moodlecategoryid BIGINT NOT NULL DEFAULT 0,
         status VARCHAR(20) NOT NULL DEFAULT 'active',
@@ -331,6 +333,7 @@ $tables['local_btiportal_course_unit_prerequisite'] = "
     CREATE TABLE {$prefix}local_btiportal_course_unit_prerequisite (
         id BIGINT AUTO_INCREMENT PRIMARY KEY,
         courseunitid BIGINT NOT NULL,
+        offeringid BIGINT NOT NULL DEFAULT 0,
         prerequisitecourseunitid BIGINT NOT NULL,
         timecreated BIGINT NOT NULL,
         createdby BIGINT NOT NULL DEFAULT 0,
@@ -344,6 +347,7 @@ $tables['local_btiportal_course_unit_teacher'] = "
     CREATE TABLE {$prefix}local_btiportal_course_unit_teacher (
         id BIGINT AUTO_INCREMENT PRIMARY KEY,
         courseunitid BIGINT NOT NULL,
+        offeringid BIGINT NOT NULL DEFAULT 0,
         userid BIGINT NOT NULL,
         teachingrole VARCHAR(40) NOT NULL,
         isprimary TINYINT(1) NOT NULL DEFAULT 0,
@@ -654,11 +658,14 @@ $tables['local_btiportal_timetable'] = "
         departmentid BIGINT NOT NULL,
         programmeid BIGINT NOT NULL DEFAULT 0,
         courseunitid BIGINT NOT NULL DEFAULT 0,
+        offeringid BIGINT NOT NULL DEFAULT 0,
         moodlecourseid BIGINT NOT NULL DEFAULT 0,
         lecturerid BIGINT NOT NULL DEFAULT 0,
         academicyearid BIGINT NOT NULL DEFAULT 0,
         semesterid BIGINT NOT NULL DEFAULT 0,
         sessiondate BIGINT NOT NULL,
+        startdate BIGINT NOT NULL DEFAULT 0,
+        enddate BIGINT NOT NULL DEFAULT 0,
         starttime BIGINT NOT NULL,
         endtime BIGINT NOT NULL,
         room VARCHAR(128) NOT NULL DEFAULT '',
@@ -677,6 +684,7 @@ $tables['local_btiportal_timetable'] = "
         usermodified BIGINT NOT NULL DEFAULT 0,
         timecreated BIGINT NOT NULL,
         timemodified BIGINT NOT NULL,
+        KEY offeringid_idx (offeringid),
         KEY departmentid_idx (departmentid),
         KEY lecturerid_idx (lecturerid),
         KEY courseunitid_idx (courseunitid),
@@ -780,6 +788,7 @@ $tables['local_btiportal_assessment_meta'] = "
         cmid BIGINT NOT NULL,
         courseid BIGINT NOT NULL,
         unitid BIGINT NOT NULL,
+        offeringid BIGINT NOT NULL DEFAULT 0,
         module VARCHAR(20) NOT NULL,
         instanceid BIGINT NOT NULL,
         assessmenttype VARCHAR(32) NOT NULL,
@@ -801,6 +810,7 @@ $tables['local_btiportal_exam_event'] = "
         quizid BIGINT NOT NULL,
         cmid BIGINT NOT NULL,
         courseid BIGINT NOT NULL,
+        offeringid BIGINT NOT NULL DEFAULT 0,
         attemptid BIGINT NOT NULL DEFAULT 0,
         userid BIGINT NOT NULL,
         eventtype VARCHAR(40) NOT NULL,
@@ -818,6 +828,7 @@ $tables['local_btiportal_exam_flag'] = "
     CREATE TABLE {$prefix}local_btiportal_exam_flag (
         id BIGINT AUTO_INCREMENT PRIMARY KEY,
         quizid BIGINT NOT NULL,
+        offeringid BIGINT NOT NULL DEFAULT 0,
         attemptid BIGINT NOT NULL,
         userid BIGINT NOT NULL,
         warningcount INT NOT NULL DEFAULT 0,
@@ -828,6 +839,26 @@ $tables['local_btiportal_exam_flag'] = "
         UNIQUE KEY attemptid_uq (attemptid),
         KEY quizid_idx (quizid),
         KEY userid_idx (userid)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+
+// 39. local_btiportal_intake_offering (2026121805)
+$tables['local_btiportal_intake_offering'] = "
+    CREATE TABLE {$prefix}local_btiportal_intake_offering (
+        id BIGINT AUTO_INCREMENT PRIMARY KEY,
+        programmeid BIGINT NOT NULL,
+        programmecohortid BIGINT NOT NULL,
+        courseunitid BIGINT NOT NULL,
+        academicyearid BIGINT NOT NULL,
+        semesterid BIGINT NOT NULL,
+        mastercourseid BIGINT NOT NULL DEFAULT 0,
+        moodlecourseid BIGINT NOT NULL DEFAULT 0,
+        sectionid BIGINT NOT NULL DEFAULT 0,
+        status VARCHAR(16) NOT NULL DEFAULT 'active',
+        timecreated BIGINT NOT NULL DEFAULT 0,
+        timemodified BIGINT NOT NULL DEFAULT 0,
+        UNIQUE KEY intake_unit_sem_uq (programmecohortid, courseunitid, semesterid),
+        KEY offer_course_ix (moodlecourseid),
+        KEY offer_unit_ix (courseunitid)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
 
 // ---------- Run ----------

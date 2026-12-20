@@ -27,6 +27,9 @@ class upsert_admissions_intake extends external_api {
             'initial_course_fee_minor' => new external_value(PARAM_INT, 'Override', VALUE_DEFAULT, 0),
             'payment_arrangement' => new external_value(PARAM_TEXT, '', VALUE_DEFAULT, ''),
             'curriculum_id' => new external_value(PARAM_INT, 'Optional curriculum override for this intake', VALUE_DEFAULT, 0),
+            'short_course_total_fee_minor' => new external_value(PARAM_INT, 'Short-course total fee override; zero uses programme tuition', VALUE_DEFAULT, 0),
+            'short_course_deposit_minor' => new external_value(PARAM_INT, 'Required short-course deposit override; zero uses programme initial course fee', VALUE_DEFAULT, 0),
+            'short_course_master_course_id' => new external_value(PARAM_INT, 'Optional Moodle master course to copy for this intake', VALUE_DEFAULT, 0),
         ]);
     }
 
@@ -44,7 +47,10 @@ class upsert_admissions_intake extends external_api {
         int $registration_fee_minor = 0,
         int $initial_course_fee_minor = 0,
         string $payment_arrangement = '',
-        int $curriculum_id = 0
+        int $curriculum_id = 0,
+        int $short_course_total_fee_minor = 0,
+        int $short_course_deposit_minor = 0,
+        int $short_course_master_course_id = 0
     ): array {
         $context = \context_system::instance();
         self::validate_context($context);
@@ -64,6 +70,9 @@ class upsert_admissions_intake extends external_api {
             'initial_course_fee_minor' => $initial_course_fee_minor,
             'payment_arrangement' => $payment_arrangement,
             'curriculum_id' => $curriculum_id,
+            'short_course_total_fee_minor' => $short_course_total_fee_minor,
+            'short_course_deposit_minor' => $short_course_deposit_minor,
+            'short_course_master_course_id' => $short_course_master_course_id,
         ]);
         $result = programme_cohort_helper::save_intake([
             'id' => (int)$params['intake_id'],
@@ -80,6 +89,9 @@ class upsert_admissions_intake extends external_api {
             'initialcoursefeeamount' => (int)$params['initial_course_fee_minor'],
             'paymentarrangement' => (string)$params['payment_arrangement'],
             'curriculumid' => (int)$params['curriculum_id'],
+            'shortcoursetotalfeeamount' => (int)$params['short_course_total_fee_minor'],
+            'shortcoursedepositamount' => (int)$params['short_course_deposit_minor'],
+            'shortcoursemastercourseid' => (int)$params['short_course_master_course_id'],
         ]);
         if (!$result['ok']) {
             throw new \invalid_parameter_exception($result['errors'][0]['message'] ?? 'Could not save intake');

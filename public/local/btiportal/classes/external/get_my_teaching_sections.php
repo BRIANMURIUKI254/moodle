@@ -32,6 +32,7 @@ class get_my_teaching_sections extends external_api {
                     'courseid' => new external_value(PARAM_INT, 'Course id'),
                     'sectionid' => new external_value(PARAM_INT, 'Moodle course section id'),
                     'teacheruserid' => new external_value(PARAM_INT, 'Teacher user id'),
+                    'offeringid' => new external_value(PARAM_INT, 'Intake offering id'),
                 ])
             ),
         ]);

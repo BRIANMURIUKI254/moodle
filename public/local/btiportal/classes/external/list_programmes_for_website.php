@@ -59,6 +59,10 @@ class list_programmes_for_website extends external_api {
             'initialCourseFeeMinor' => new external_value(PARAM_INT, 'Override minor units (0 = use programme)', VALUE_OPTIONAL),
             'paymentArrangement' => new external_value(PARAM_TEXT, 'Instructions', VALUE_OPTIONAL),
             'deliveryMode' => new external_value(PARAM_TEXT, 'Delivery mode', VALUE_OPTIONAL),
+            'deliveryModel' => new external_value(PARAM_ALPHANUMEXT, 'short_course|semester_based', VALUE_OPTIONAL),
+            'shortCourseTotalFeeMinor' => new external_value(PARAM_INT, 'Short-course total fee in minor units', VALUE_OPTIONAL),
+            'shortCourseDepositMinor' => new external_value(PARAM_INT, 'Required short-course deposit in minor units', VALUE_OPTIONAL),
+            'shortCourseCurrency' => new external_value(PARAM_ALPHA, 'Short-course currency', VALUE_OPTIONAL),
         ]);
 
         $programme = new external_single_structure([
@@ -77,6 +81,9 @@ class list_programmes_for_website extends external_api {
             'duration' => new external_value(PARAM_FLOAT, 'Nominal programme duration'),
             'durationunit' => new external_value(PARAM_ALPHANUMEXT, 'Duration unit'),
             'durationText' => new external_value(PARAM_TEXT, 'Display duration e.g. 4 years'),
+            'deliveryModel' => new external_value(PARAM_ALPHANUMEXT, 'short_course|semester_based'),
+            'shortCourseTotalFeeMinor' => new external_value(PARAM_INT, 'Programme default short-course total fee', VALUE_OPTIONAL),
+            'shortCourseDepositMinor' => new external_value(PARAM_INT, 'Programme default short-course deposit', VALUE_OPTIONAL),
             'cohorts' => new external_multiple_structure($cohort, 'Open/closed cohorts'),
         ]);
 

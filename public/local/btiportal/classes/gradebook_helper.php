@@ -19,33 +19,29 @@ class gradebook_helper {
         if ($userid <= 0 || $courseid <= 0 || $unitid <= 0) {
             return false;
         }
-        if ($DB->record_exists('local_btiportal_unit', [
-            'courseid' => $courseid,
-            'sectionid' => $unitid,
-            'teacheruserid' => $userid,
-        ])) {
-            return true;
-        }
-        return $DB->record_exists_sql(
-            "SELECT 1
-               FROM {local_btiportal_course_unit_teacher} t
-               JOIN {local_btiportal_course_unit} cu ON cu.id = t.courseunitid
-              WHERE t.userid = :userid
-                AND t.status = 'active'
-                AND cu.courseid = :courseid
-                AND cu.sectionid = :sectionid",
-            [
+        $offering = intake_offering_helper::get_for_course($courseid);
+        if ($offering) {
+            return (int)$offering->sectionid === $unitid && $DB->record_exists('local_btiportal_course_unit_teacher', [
+                'offeringid' => (int)$offering->id,
                 'userid' => $userid,
-                'courseid' => $courseid,
-                'sectionid' => $unitid,
-            ]
-        );
+                'status' => 'active',
+            ]);
+        }
+        if (intake_offering_helper::is_master_course($courseid)) {
+            return false;
+        }
+        return false;
     }
 
     /**
      * @throws \moodle_exception with errorcode notunitteacher
      */
     public static function require_unit_teacher(int $userid, int $courseid, int $unitid): void {
+        $offering = intake_offering_helper::get_for_course($courseid);
+        if (!$offering || intake_offering_helper::is_master_course($courseid)
+                || (int)$offering->sectionid !== $unitid) {
+            throw new \moodle_exception('notunitteacher', 'local_btiportal', '', (object)['courseid' => $courseid, 'unitid' => $unitid]);
+        }
         if (is_siteadmin($userid)) {
             return;
         }
@@ -185,11 +181,15 @@ class gradebook_helper {
 
         $course = get_course($courseid);
         $context = \context_course::instance($courseid);
+        $offering = intake_offering_helper::get_for_course($courseid);
 
         $users = get_enrolled_users($context, 'mod/assign:submit', 0, 'u.*', 'lastname, firstname');
         // Fall back to any enrolled user if submit cap filters too hard.
         if (empty($users)) {
             $users = get_enrolled_users($context, '', 0, 'u.*', 'lastname, firstname');
+        }
+        if ($offering) {
+            $users = array_filter($users, static fn($u) => intake_offering_helper::student_belongs_to_offering((int)$u->id, $offering));
         }
 
         $students = [];
@@ -267,6 +267,7 @@ class gradebook_helper {
 
         return [
             'courseid' => $courseid,
+            'offeringid' => (int)((intake_offering_helper::get_for_course($courseid))->id ?? 0),
             'unitid' => $unitid,
             'coursename' => format_string($course->fullname),
             'students' => $students,
@@ -291,6 +292,7 @@ class gradebook_helper {
 
         $course = get_course($courseid);
         $context = \context_course::instance($courseid);
+        $offering = intake_offering_helper::get_for_course($courseid);
 
         // Include all enrolled users, including learners who have not
         // attempted the Final Exam or received a grade yet.
@@ -301,6 +303,9 @@ class gradebook_helper {
             'u.*',
             'lastname, firstname'
         );
+        if ($offering) {
+            $users = array_filter($users, static fn($u) => intake_offering_helper::student_belongs_to_offering((int)$u->id, $offering));
+        }
 
         $students = [];
         foreach ($users as $u) {
@@ -409,6 +414,7 @@ class gradebook_helper {
 
         return [
             'courseid' => $courseid,
+            'offeringid' => (int)((intake_offering_helper::get_for_course($courseid))->id ?? 0),
             'unitid' => 0,
             'coursename' => format_string($course->fullname),
             'students' => $students,

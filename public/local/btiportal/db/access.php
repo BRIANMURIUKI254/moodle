@@ -87,4 +87,11 @@ $capabilities = [
             'manager' => CAP_ALLOW,
         ],
     ],
+    'local/btiportal:reverseregistrationpayment' => [
+        'riskbitmask' => RISK_DATALOSS,
+        'captype' => 'write',
+        'contextlevel' => CONTEXT_SYSTEM,
+        // Intentionally not granted through archetypes; assign only to approved finance staff.
+        'archetypes' => [],
+    ],
 ];

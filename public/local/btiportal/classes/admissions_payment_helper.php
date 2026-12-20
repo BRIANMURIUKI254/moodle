@@ -21,7 +21,8 @@ class admissions_payment_helper {
         string $applicationreference,
         int $programmeid,
         string $feetype,
-        int $requestedcohortid = 0
+        int $requestedcohortid = 0,
+        int $requestedamount = 0
     ): array {
         global $DB;
 
@@ -52,6 +53,16 @@ class admissions_payment_helper {
         if ($cohortrowid > 0 && !programme_cohort_helper::is_selectable($cohortrowid)) {
             return ['ok' => false, 'errors' => [['field' => 'requested_intake_id', 'message' => 'Intake is not open for selection']]];
         }
+        $shortcourse = short_course_run_helper::is_short_programme($programmeid);
+        if (programme_helper::delivery_model($programmeid) === 'unclassified') {
+            return ['ok' => false, 'errors' => [['field' => 'duration', 'message' => 'This programme needs a duration before admissions payments can start']]];
+        }
+        if ($shortcourse && $cohortrowid <= 0) {
+            return ['ok' => false, 'errors' => [['field' => 'requested_intake_id', 'message' => 'Select an open short-course intake before paying']]];
+        }
+        if ($shortcourse && !short_course_run_helper::get_for_intake($cohortrowid)) {
+            return ['ok' => false, 'errors' => [['field' => 'requested_intake_id', 'message' => 'This short-course intake is not ready for admission payments yet']]];
+        }
 
         admissions_application_helper::upsert_for_user($userid, $ref, $programmeid, $cohortrowid);
 
@@ -59,7 +70,9 @@ class admissions_payment_helper {
         if ($feetype === self::FEE_REGISTRATION && $app && (int)$app->registrationpaid === 1) {
             return ['ok' => false, 'errors' => [['field' => '', 'message' => 'Registration fee already paid for this application']]];
         }
-        if ($feetype === self::FEE_COURSE && $app && (int)$app->coursepaid === 1) {
+        $shortcourse = $feetype === self::FEE_COURSE
+            && short_course_run_helper::is_short_programme($programmeid);
+        if ($feetype === self::FEE_COURSE && $app && (int)$app->coursepaid === 1 && !$shortcourse) {
             return ['ok' => false, 'errors' => [['field' => '', 'message' => 'Initial course fee already paid for this application']]];
         }
         if ($feetype === self::FEE_COURSE && $app && (int)$app->registrationpaid !== 1) {
@@ -72,6 +85,36 @@ class admissions_payment_helper {
         }
 
         $resolved = programme_fees_helper::resolve_fee_amount($programmeid, $feetype, $cohortrowid);
+        if ($shortcourse) {
+            $run = $cohortrowid > 0 ? short_course_run_helper::get_for_intake($cohortrowid) : null;
+            if (!$run) {
+                return ['ok' => false, 'errors' => [['field' => 'requested_intake_id', 'message' => 'Short-course intake fee settings are not configured']]];
+            }
+            if ($feetype === self::FEE_COURSE && (int)$run['courseid'] <= 1) {
+                return ['ok' => false, 'errors' => [['field' => 'requested_intake_id', 'message' => 'The short-course Moodle run must be created before taking the deposit']]];
+            }
+            $paid = short_course_run_helper::paid_for_application(
+                $userid,
+                $ref,
+                $cohortrowid,
+                (string)$run['currency']
+            );
+            $balance = max(0, (int)$run['totalfeeamount'] - (int)$paid['paid']);
+            $depositdue = max(0, (int)$run['depositamount'] - (int)$paid['paid']);
+            if ($balance <= 0) {
+                return ['ok' => false, 'errors' => [['field' => 'amount', 'message' => 'Short-course fee is already paid in full']]];
+            }
+            $resolved['amount'] = $requestedamount > 0
+                ? $requestedamount
+                : ($depositdue > 0 ? $depositdue : $balance);
+            $resolved['currency'] = (string)$run['currency'];
+            if ($resolved['amount'] > $balance) {
+                return ['ok' => false, 'errors' => [['field' => 'amount_minor', 'message' => 'Payment cannot exceed the remaining short-course balance']]];
+            }
+            if ($resolved['amount'] < $depositdue) {
+                return ['ok' => false, 'errors' => [['field' => 'amount_minor', 'message' => 'The first short-course payment must cover the required deposit']]];
+            }
+        }
         if ((int)$resolved['amount'] <= 0) {
             return ['ok' => false, 'errors' => [['field' => 'amount', 'message' => 'No fee configured for this programme/cohort']]];
         }
@@ -269,18 +312,49 @@ class admissions_payment_helper {
                 return ['ok' => false, 'errors' => [['field' => '', 'message' => 'Registration fee not recorded']]];
             }
 
-            $mark = admissions_application_helper::mark_course_paid($appref);
+            $cohortid = (int)($attempt->cohortid ?? $reg->assignedcohortid ?? $reg->requestedcohortid ?? 0);
+            $shortcourse = short_course_run_helper::is_short_programme((int)$attempt->programmeid);
+            if ($shortcourse) {
+                $run = short_course_run_helper::get_for_intake($cohortid);
+                if (!$run) {
+                    return ['ok' => false, 'errors' => [['field' => 'intake_id', 'message' => 'Short-course intake fee settings are missing']]];
+                }
+                $paid = short_course_run_helper::paid_for_application(
+                    $userid,
+                    $appref,
+                    $cohortid,
+                    (string)$run['currency']
+                );
+                $paymentamount = max(0, (int)$attempt->amount);
+                $attemptcurrency = strtoupper(trim((string)($attempt->currency ?: $run['currency'])));
+                if ($paymentamount > 0 && $attemptcurrency !== strtoupper((string)$run['currency'])) {
+                    $presented = fees_fx_helper::present_minor($paymentamount, $attemptcurrency);
+                    if (empty($presented['ok'])) {
+                        return ['ok' => false, 'errors' => [['field' => 'currency', 'message' => 'Could not convert verified payment to the intake currency']]];
+                    }
+                    $paymentamount = (int)$presented['amount'];
+                }
+                if ((int)$paid['paid'] + $paymentamount >= (int)$run['depositamount']) {
+                    $mark = admissions_application_helper::mark_course_paid($appref);
+                } else {
+                    $mark = ['ok' => true, 'newly_paid' => false];
+                }
+            } else {
+                $mark = admissions_application_helper::mark_course_paid($appref);
+            }
+
             if (empty($mark['ok'])) {
                 return ['ok' => false, 'errors' => [['field' => '', 'message' => 'Admissions application not found']]];
             }
-
-            admissions_fees_callback_helper::notify_admissions_event(
-                self::FEE_COURSE,
-                $appref,
-                $userid,
-                $source,
-                $gatewayreference
-            );
+            if (!empty($mark['newly_paid'])) {
+                admissions_fees_callback_helper::notify_admissions_event(
+                    self::FEE_COURSE,
+                    $appref,
+                    $userid,
+                    $source,
+                    $gatewayreference
+                );
+            }
             return ['ok' => true, 'accepted' => true, 'already' => empty($mark['newly_paid'])];
         }
 

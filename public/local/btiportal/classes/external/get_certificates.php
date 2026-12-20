@@ -44,6 +44,7 @@ class get_certificates extends external_api {
                     'id' => new external_value(PARAM_INT, 'Id'),
                     'userid' => new external_value(PARAM_INT, 'User id'),
                     'courseid' => new external_value(PARAM_INT, 'Course id'),
+                    'offeringid' => new external_value(PARAM_INT, 'Intake offering id'),
                     'studentname' => new external_value(PARAM_TEXT, 'Student name'),
                     'coursename' => new external_value(PARAM_TEXT, 'Course name'),
                     'coursecode' => new external_value(PARAM_TEXT, 'Course code'),

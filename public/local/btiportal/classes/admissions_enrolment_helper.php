@@ -81,10 +81,6 @@ class admissions_enrolment_helper {
         if ((int)$app->registrationpaid !== 1) {
             return ['ok' => false, 'errors' => [['field' => '', 'message' => 'Registration fee not paid']]];
         }
-        if ((int)$app->coursepaid !== 1) {
-            return ['ok' => false, 'errors' => [['field' => '', 'message' => 'Initial course fee not paid']]];
-        }
-
         $userid = (int)$app->userid;
         $programmeid = (int)$app->programmeid;
         if ($intakeid <= 0) {
@@ -98,6 +94,28 @@ class admissions_enrolment_helper {
             return ['ok' => false, 'errors' => [['field' => 'intake_id', 'message' => 'Intake is required']]];
         }
 
+        $shortcourse = short_course_run_helper::is_short_programme($programmeid);
+        $shortrun = $shortcourse ? short_course_run_helper::get_for_intake($intakeid) : null;
+        if ($shortcourse) {
+            if (!$shortrun) {
+                return ['ok' => false, 'errors' => [['field' => 'intake_id', 'message' => 'Short-course intake fee settings are missing']]];
+            }
+            $payments = short_course_run_helper::paid_for_application(
+                $userid,
+                $ref,
+                $intakeid,
+                (string)$shortrun['currency']
+            );
+            if ((int)$payments['paid'] < (int)$shortrun['depositamount']) {
+                return ['ok' => false, 'errors' => [['field' => '', 'message' => 'The required short-course deposit has not been confirmed']]];
+            }
+            if ((int)$shortrun['courseid'] <= 1) {
+                return ['ok' => false, 'errors' => [['field' => 'intake_id', 'message' => 'This short-course intake does not have a Moodle course run yet']]];
+            }
+        } else if ((int)$app->coursepaid !== 1) {
+            return ['ok' => false, 'errors' => [['field' => '', 'message' => 'Initial course fee not paid']]];
+        }
+
         $cohort = programme_cohort_helper::get($intakeid);
         if (!$cohort || (int)$cohort['programmeid'] !== $programmeid) {
             return ['ok' => false, 'errors' => [['field' => 'intake_id', 'message' => 'Invalid intake for programme']]];
@@ -108,17 +126,23 @@ class admissions_enrolment_helper {
             return $assign;
         }
 
-        self::complete_learning_access(
-            $userid,
-            $programmeid,
-            (int)$cohort['academicyearid'],
-            (int)$cohort['semesterid'],
-            $accesssource,
-            'intake:' . $intakeid
-        );
-
-        student_course_access_helper::ensure_pathway_enrolments($userid);
-        intake_course_access_helper::sync_for_student($userid);
+        if ($shortcourse) {
+            $enrolment = enrolment_transition_helper::ensure_student_enrolment($userid, (int)$shortrun['courseid']);
+            if (empty($enrolment['ok'])) {
+                return ['ok' => false, 'errors' => [['field' => 'courseid', 'message' => (string)($enrolment['message'] ?? 'Could not enrol student in the short-course run')]]];
+            }
+        } else {
+            self::complete_learning_access(
+                $userid,
+                $programmeid,
+                (int)$cohort['academicyearid'],
+                (int)$cohort['semesterid'],
+                $accesssource,
+                'intake:' . $intakeid
+            );
+            student_course_access_helper::ensure_pathway_enrolments($userid);
+            intake_course_access_helper::sync_for_student($userid);
+        }
 
         $finalmark = admissions_application_helper::mark_intake_finalized($ref, $intakeid);
         $newly = !empty($finalmark['newly_finalized']);

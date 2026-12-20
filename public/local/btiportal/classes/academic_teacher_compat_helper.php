@@ -52,6 +52,7 @@ class academic_teacher_compat_helper {
         return [
             'id' => 0,
             'courseunitid' => $courseunitid,
+            'offeringid' => 0,
             'userid' => (int)$legacy->teacheruserid,
             'teachingrole' => academic_constants::ROLE_PRIMARY_LECTURER,
             'isprimary' => 1,

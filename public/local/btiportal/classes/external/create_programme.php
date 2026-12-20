@@ -18,6 +18,7 @@ class create_programme extends external_api {
             'code' => new external_value(PARAM_TEXT, 'Programme code'),
             'name' => new external_value(PARAM_TEXT, 'Programme name'),
             'description' => new external_value(PARAM_RAW, 'Description', VALUE_DEFAULT, ''),
+            'accreditation' => new external_value(PARAM_RAW, 'Accreditation body and details', VALUE_DEFAULT, ''),
             'departmentid' => new external_value(PARAM_INT, 'Owning department id', VALUE_DEFAULT, 0),
             'moodlecategoryid' => new external_value(PARAM_INT, 'Optional Moodle category', VALUE_DEFAULT, 0),
             'status' => new external_value(PARAM_ALPHANUMEXT, 'Status', VALUE_DEFAULT, 'active'),
@@ -29,13 +30,14 @@ class create_programme extends external_api {
     public static function execute(
         string $code, string $name, string $description = '', int $departmentid = 0,
         int $moodlecategoryid = 0, string $status = 'active', string $awardtype = 'bachelor',
-        float $duration = 0, string $durationunit = 'years'
+        float $duration = 0, string $durationunit = 'years', string $accreditation = ''
     ): array {
         global $USER;
         $params = self::validate_parameters(self::execute_parameters(), [
             'code' => $code, 'name' => $name, 'description' => $description,
             'departmentid' => $departmentid, 'moodlecategoryid' => $moodlecategoryid, 'status' => $status,
             'awardtype' => $awardtype, 'duration' => $duration, 'durationunit' => $durationunit,
+            'accreditation' => $accreditation,
         ]);
         academic_auth_helper::require_manage_academic();
         $result = programme_helper::create($params, (int)$USER->id);

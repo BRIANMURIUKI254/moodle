@@ -317,6 +317,7 @@ class content_helper {
         return [
             'id' => (int)$r->id,
             'courseid' => (int)$r->courseid,
+            'offeringid' => (int)($r->offeringid ?? 0),
             'coursecode' => $course->shortname ?? '',
             'coursename' => $course->fullname ?? '',
             'authorid' => (int)$r->authorid,
@@ -663,6 +664,19 @@ class content_helper {
         if ($courseid <= 1) {
             return null;
         }
+        $offering = intake_offering_helper::get_for_course($courseid);
+        if (!$offering) {
+            throw new \moodle_exception('nopermissions', 'error', '', 'certificate requires an intake offering course');
+        }
+        if (intake_offering_helper::is_master_course($courseid)) {
+            throw new \moodle_exception('nopermissions', 'error', '', 'certificates must be issued from an intake offering course');
+        }
+        if ($offering) {
+            $profile = student_profile_helper::get_by_userid($userid);
+            if ((int)($profile['programmecohortid'] ?? 0) !== (int)$offering->programmecohortid) {
+                throw new \moodle_exception('nopermissions', 'error', '', 'issue certificate for another intake');
+            }
+        }
         if (!self::user_can_view_course($userid, $courseid) && !is_siteadmin($userid)) {
             throw new \moodle_exception('nopermissions', 'error', '', 'issue certificate');
         }
@@ -670,6 +684,7 @@ class content_helper {
         $existing = $DB->get_record('local_btiportal_certificate', [
             'userid' => $userid,
             'courseid' => $courseid,
+            'offeringid' => $offering ? (int)$offering->id : 0,
         ]);
         if ($existing) {
             return self::format_certificate($existing);
@@ -704,6 +719,7 @@ class content_helper {
         $id = $DB->insert_record('local_btiportal_certificate', (object) [
             'userid' => $userid,
             'courseid' => $courseid,
+            'offeringid' => $offering ? (int)$offering->id : 0,
             'studentname' => $studentname,
             'coursename' => $course->fullname,
             'coursecode' => $course->shortname,
@@ -801,6 +817,19 @@ class content_helper {
         } else {
             $records = $DB->get_records('local_btiportal_certificate', ['userid' => $userid], 'completedat DESC');
         }
+        $profile = student_profile_helper::get_by_userid($userid);
+        $intakeid = (int)($profile['programmecohortid'] ?? 0);
+        $records = array_filter($records, static function($record) use ($intakeid): bool {
+            $offeringid = (int)($record->offeringid ?? 0);
+            if ($offeringid <= 0) {
+                return !intake_offering_helper::is_master_course((int)$record->courseid);
+            }
+            global $DB;
+            return $DB->record_exists('local_btiportal_intake_offering', [
+                'id' => $offeringid,
+                'programmecohortid' => $intakeid,
+            ]);
+        });
         return array_map([self::class, 'format_certificate'], array_values($records));
     }
 
@@ -838,6 +867,7 @@ class content_helper {
             'id' => (int)$r->id,
             'userid' => (int)$r->userid,
             'courseid' => (int)$r->courseid,
+            'offeringid' => (int)($r->offeringid ?? 0),
             'studentname' => (string)$r->studentname,
             'coursename' => (string)$r->coursename,
             'coursecode' => (string)$r->coursecode,

@@ -19,6 +19,7 @@ class programme_helper {
         $code = trim((string)($input['code'] ?? ''));
         $name = trim((string)($input['name'] ?? ''));
         $description = (string)($input['description'] ?? '');
+        $accreditation = trim((string)($input['accreditation'] ?? ''));
         $departmentid = (int)($input['departmentid'] ?? 0);
         $moodlecategoryid = (int)($input['moodlecategoryid'] ?? 0);
         $status = strtolower(trim((string)($input['status'] ?? 'active')));
@@ -54,6 +55,10 @@ class programme_helper {
         if ($code !== '' && $DB->record_exists('local_btiportal_programme', ['code' => $code])) {
             $errors[] = ['field' => 'code', 'message' => 'Programme code already exists'];
         }
+        $hasaccreditationfield = $DB->get_manager()->field_exists('local_btiportal_programme', 'accreditation');
+        if ($accreditation !== '' && !$hasaccreditationfield) {
+            $errors[] = ['field' => 'accreditation', 'message' => 'Run the Moodle plugin upgrade before saving accreditation details.'];
+        }
         if ($errors) {
             return ['ok' => false, 'errors' => $errors];
         }
@@ -83,7 +88,7 @@ class programme_helper {
         }
 
         $now = time();
-        $id = $DB->insert_record('local_btiportal_programme', (object)[
+        $record = (object)[
             'code' => $code,
             'name' => $name,
             'description' => $description,
@@ -97,7 +102,11 @@ class programme_helper {
             'timecreated' => $now,
             'timemodified' => $now,
             'usermodified' => $userid,
-        ]);
+        ];
+        if ($hasaccreditationfield) {
+            $record->accreditation = $accreditation;
+        }
+        $id = $DB->insert_record('local_btiportal_programme', $record);
 
         return ['ok' => true, 'record' => self::get($id)];
     }
@@ -138,6 +147,15 @@ class programme_helper {
         if (array_key_exists('description', $input)) {
             $row->description = (string)$input['description'];
         }
+        if (array_key_exists('accreditation', $input)) {
+            if (!$DB->get_manager()->field_exists('local_btiportal_programme', 'accreditation')) {
+                if (trim((string)$input['accreditation']) !== '') {
+                    $errors[] = ['field' => 'accreditation', 'message' => 'Run the Moodle plugin upgrade before saving accreditation details.'];
+                }
+            } else {
+                $row->accreditation = trim((string)$input['accreditation']);
+            }
+        }
         if (array_key_exists('departmentid', $input)) {
             $departmentid = (int)$input['departmentid'];
             if ($departmentid > 0 && !department_helper::exists($departmentid)) {
@@ -169,6 +187,18 @@ class programme_helper {
             } else {
                 $row->durationunit = $durationunit;
             }
+        }
+        $oldmodel = self::delivery_model($id);
+        $newmodel = self::delivery_model_for_duration(
+            (float)($row->duration ?? 0),
+            (string)($row->durationunit ?? 'years')
+        );
+        if ($oldmodel !== 'unclassified' && $newmodel !== $oldmodel
+                && $DB->record_exists('local_btiportal_programme_cohort', ['programmeid' => $id])) {
+            $errors[] = [
+                'field' => 'duration',
+                'message' => 'Delivery type cannot change between short course and semester-based after intakes exist. Create a new programme for the other delivery type.',
+            ];
         }
         if (array_key_exists('moodlecategoryid', $input)) {
             $cat = (int)$input['moodlecategoryid'];
@@ -301,6 +331,31 @@ class programme_helper {
         }
     }
 
+    /** Classify a duration consistently: under one year is a short course. */
+    public static function delivery_model_for_duration(float $duration, string $durationunit): string {
+        $years = self::duration_in_years($duration, $durationunit);
+        if ($years <= 0) {
+            return 'unclassified';
+        }
+        return $years < 1.0 ? 'short_course' : 'semester_based';
+    }
+
+    /** Delivery type is derived from duration; missing duration requires admin review. */
+    public static function delivery_model(int $programmeid): string {
+        global $DB;
+        if ($programmeid <= 0) {
+            return 'unclassified';
+        }
+        $row = $DB->get_record('local_btiportal_programme', ['id' => $programmeid], 'duration, durationunit', IGNORE_MISSING);
+        if (!$row) {
+            return 'unclassified';
+        }
+        return self::delivery_model_for_duration(
+            (float)($row->duration ?? 0),
+            (string)($row->durationunit ?? 'years')
+        );
+    }
+
     /**
      * Programmes shorter than one year: semester tuition checkout uses full catalogue tuition once.
      */
@@ -344,6 +399,7 @@ class programme_helper {
             'code' => (string)$row->code,
             'name' => (string)$row->name,
             'description' => (string)($row->description ?? ''),
+            'accreditation' => (string)($row->accreditation ?? ''),
             'departmentid' => (int)$row->departmentid,
             'moodlecategoryid' => (int)$row->moodlecategoryid,
             'containercourseid' => (int)($row->containercourseid ?? 0),
@@ -364,6 +420,7 @@ class programme_helper {
             'code' => new \core_external\external_value(PARAM_TEXT, 'code'),
             'name' => new \core_external\external_value(PARAM_TEXT, 'name'),
             'description' => new \core_external\external_value(PARAM_RAW, 'description'),
+            'accreditation' => new \core_external\external_value(PARAM_RAW, 'Accreditation body/details', VALUE_DEFAULT, ''),
             'departmentid' => new \core_external\external_value(PARAM_INT, 'owning department (0 = unassigned)'),
             'moodlecategoryid' => new \core_external\external_value(PARAM_INT, 'optional moodle category'),
             'containercourseid' => new \core_external\external_value(PARAM_INT, 'Moodle container course id', VALUE_OPTIONAL),

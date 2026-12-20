@@ -26,6 +26,11 @@ class delete_admissions_intake extends external_api {
             'intake_id' => $intake_id,
         ]);
         if (!programme_cohort_helper::delete_intake((int)$params['intake_id'], (int)$params['programmeid'])) {
+            if (\local_btiportal\short_course_run_helper::is_short_programme((int)$params['programmeid'])
+                    && (\local_btiportal\short_course_run_helper::get_for_intake((int)$params['intake_id']) !== null
+                        || \local_btiportal\short_course_run_helper::has_checkout_history((int)$params['intake_id']))) {
+                throw new \invalid_parameter_exception('This short-course intake has a Moodle run or payment history. Close the intake instead of deleting it.');
+            }
             throw new \invalid_parameter_exception('Could not delete intake');
         }
         return ['ok' => true];

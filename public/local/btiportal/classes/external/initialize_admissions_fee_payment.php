@@ -31,6 +31,12 @@ class initialize_admissions_fee_payment extends external_api {
                 VALUE_DEFAULT,
                 0
             ),
+            'amount_minor' => new external_value(
+                PARAM_INT,
+                'Optional short-course instalment amount in minor units; zero uses the next required amount',
+                VALUE_DEFAULT,
+                0
+            ),
         ]);
     }
 
@@ -40,7 +46,8 @@ class initialize_admissions_fee_payment extends external_api {
         int $programmeid,
         string $fee_type,
         int $requested_intake_id = 0,
-        int $requested_cohort_id = 0
+        int $requested_cohort_id = 0,
+        int $amount_minor = 0
     ): array {
         $context = \context_system::instance();
         self::validate_context($context);
@@ -53,6 +60,7 @@ class initialize_admissions_fee_payment extends external_api {
             'fee_type' => $fee_type,
             'requested_intake_id' => $requested_intake_id,
             'requested_cohort_id' => $requested_cohort_id,
+            'amount_minor' => $amount_minor,
         ]);
 
         $intakeid = (int)$params['requested_intake_id'] > 0
@@ -64,7 +72,8 @@ class initialize_admissions_fee_payment extends external_api {
             (string)$params['application_reference'],
             (int)$params['programmeid'],
             (string)$params['fee_type'],
-            $intakeid
+            $intakeid,
+            (int)$params['amount_minor']
         );
 
         if (!$result['ok']) {

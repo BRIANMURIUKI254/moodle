@@ -56,6 +56,7 @@ class admissions_admin_helper {
                 'duration' => $duration,
                 'durationunit' => $durationunit,
                 'durationText' => programme_helper::format_duration_text($duration, $durationunit),
+                'deliveryModel' => programme_helper::delivery_model($programmeid),
             ],
             'intakes' => $payload,
             'moodlecohorts' => $cohorts,
@@ -64,6 +65,7 @@ class admissions_admin_helper {
 
     /** @param array $row programme_cohort_helper formatted */
     private static function format_intake_row(array $row, string $currency): array {
+        $run = short_course_run_helper::get_for_intake((int)$row['id']);
         return [
             'intakeId' => (int)$row['id'],
             'name' => (string)$row['name'],
@@ -78,6 +80,11 @@ class admissions_admin_helper {
             'initialCourseFeeMinor' => (int)$row['initialcoursefeeamount'],
             'paymentArrangement' => (string)$row['paymentarrangement'],
             'curriculumId' => (int)($row['curriculumid'] ?? 0),
+            'shortCourseTotalFeeMinor' => (int)($run['totalfeeamount'] ?? 0),
+            'shortCourseDepositMinor' => (int)($run['depositamount'] ?? 0),
+            'shortCourseCurrency' => (string)($run['currency'] ?? $currency),
+            'shortCourseMasterCourseId' => (int)($run['mastercourseid'] ?? 0),
+            'shortCourseCourseId' => (int)($run['courseid'] ?? 0),
         ];
     }
 }

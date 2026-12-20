@@ -181,7 +181,17 @@ class programme_cohort_helper {
         if (!$row) {
             return false;
         }
-        return strtolower((string)$row['status']) === self::STATUS_OPEN;
+        if (strtolower((string)$row['status']) !== self::STATUS_OPEN) {
+            return false;
+        }
+        if (programme_helper::delivery_model((int)$row['programmeid']) === 'unclassified') {
+            return false;
+        }
+        if (!short_course_run_helper::is_short_programme((int)$row['programmeid'])) {
+            return true;
+        }
+        $run = short_course_run_helper::get_for_intake($cohortrowid);
+        return $run !== null && (int)$run['courseid'] > 1;
     }
 
     public static function format(\stdClass $row): array {
@@ -238,6 +248,29 @@ class programme_cohort_helper {
             'paymentArrangement' => $paymentarrangement,
             'deliveryMode' => trim((string)($row['deliverymode'] ?? '')),
         ];
+        $isshortcourse = short_course_run_helper::is_short_programme((int)$row['programmeid']);
+        $run = short_course_run_helper::get_for_intake($intakeid);
+        if ($run) {
+            $out['shortCourseTotalFeeMinor'] = (int)$run['totalfeeamount'];
+            $out['shortCourseDepositMinor'] = (int)$run['depositamount'];
+            $out['shortCourseCurrency'] = (string)$run['currency'];
+            $out['deliveryModel'] = 'short_course';
+        } else {
+            $out['deliveryModel'] = programme_helper::delivery_model((int)$row['programmeid']);
+            if ($isshortcourse) {
+                $defaults = programme_fees_helper::get_programme_fees((int)$row['programmeid']);
+                $out['shortCourseTotalFeeMinor'] = (int)$defaults['tuition'];
+                $out['shortCourseDepositMinor'] = (int)$defaults['initialcourse'];
+                $out['shortCourseCurrency'] = (string)$defaults['currency'];
+                if (strtolower((string)$row['status']) === self::STATUS_OPEN) {
+                    $out['status'] = 'setup_required';
+                }
+            }
+        }
+        if ($isshortcourse && $run && (int)$run['courseid'] <= 1
+                && strtolower((string)$row['status']) === self::STATUS_OPEN) {
+            $out['status'] = 'setup_required';
+        }
         if ($moodleid > 0) {
             $out['moodleCohortId'] = $moodleid;
         }
@@ -281,7 +314,53 @@ class programme_cohort_helper {
         $curriculumid = max(0, (int)($input['curriculumid'] ?? 0));
         $registrationminor = max(0, (int)($input['registrationfeeamount'] ?? 0));
         $initialcourseminor = max(0, (int)($input['initialcoursefeeamount'] ?? 0));
+        $shorttotalminor = max(0, (int)($input['shortcoursetotalfeeamount'] ?? 0));
+        $shortdepositminor = max(0, (int)($input['shortcoursedepositamount'] ?? $initialcourseminor));
+        $shortmastercourseid = max(0, (int)($input['shortcoursemastercourseid'] ?? 0));
         $moodlecohortid = max(0, (int)($input['moodlecohortid'] ?? 0));
+
+        $shortcourse = short_course_run_helper::is_short_programme($programmeid);
+        if (programme_helper::delivery_model($programmeid) === 'unclassified') {
+            return ['ok' => false, 'errors' => [['field' => 'duration', 'message' => 'Set a programme duration before creating an intake.']]];
+        }
+        if ($shortcourse) {
+            if (!short_course_run_helper::table_exists()) {
+                return ['ok' => false, 'errors' => [['field' => '', 'message' => 'Moodle short-course upgrade is required before saving this intake.']]];
+            }
+            if ($academicyearid > 0 || $semesterid > 0) {
+                return ['ok' => false, 'errors' => [['field' => 'academic_year_id', 'message' => 'Short-course intakes do not use academic years or semester schedules.']]];
+            }
+            $programmefees = programme_fees_helper::get_programme_fees($programmeid);
+            if ($shorttotalminor <= 0) {
+                $shorttotalminor = (int)$programmefees['tuition'];
+            }
+            if ($shortdepositminor <= 0) {
+                $shortdepositminor = $initialcourseminor > 0
+                    ? $initialcourseminor
+                    : (int)$programmefees['initialcourse'];
+            }
+            if ($shorttotalminor <= 0) {
+                return ['ok' => false, 'errors' => [['field' => 'shortcoursetotalfeeamount', 'message' => 'Set a total short-course fee greater than zero.']]];
+            }
+            if ($shortdepositminor <= 0) {
+                return ['ok' => false, 'errors' => [['field' => 'shortcoursedepositamount', 'message' => 'Set a required first deposit greater than zero for this short course.']]];
+            }
+            if ($shortdepositminor > $shorttotalminor) {
+                return ['ok' => false, 'errors' => [['field' => 'shortcoursedepositamount', 'message' => 'Required deposit cannot exceed the total short-course fee.']]];
+            }
+            if ($id > 0) {
+                $run = $DB->get_record('local_btiportal_short_course_run', ['programmecohortid' => $id], '*', IGNORE_MISSING);
+                if (!$run && short_course_run_helper::has_checkout_history($id)) {
+                    return ['ok' => false, 'errors' => [['field' => 'shortcoursetotalfeeamount', 'message' => 'This intake has historic payment attempts but no saved short-course bill. Finance must review it before changing the intake.']]];
+                }
+                if ($run && short_course_run_helper::has_checkout_history($id)
+                        && ((int)$run->totalfeeamount !== $shorttotalminor
+                            || (int)$run->depositamount !== $shortdepositminor
+                            || strtoupper((string)$run->currency) !== programme_fees_helper::currency_for_programme($programmeid))) {
+                    return ['ok' => false, 'errors' => [['field' => 'shortcoursetotalfeeamount', 'message' => 'This intake already has a payment attempt. Its billed amounts and currency are locked; create a new intake for changed fees.']]];
+                }
+            }
+        }
 
         $existingforvalidation = null;
         if ($id > 0) {
@@ -355,6 +434,18 @@ class programme_cohort_helper {
         if ($id > 0) {
             $row->id = $id;
             $DB->update_record('local_btiportal_programme_cohort', $row);
+            if ($shortcourse) {
+                $savedfees = short_course_run_helper::save_for_intake(
+                    $id,
+                    $shorttotalminor,
+                    $shortdepositminor,
+                    programme_fees_helper::currency_for_programme($programmeid),
+                    $shortmastercourseid
+                );
+                if (empty($savedfees['ok'])) {
+                    return ['ok' => false, 'errors' => $savedfees['errors'] ?? []];
+                }
+            }
             if ($academicyearid > 0 && $semesterid > 0) {
                 intake_period_helper::sync_intake_default($id);
             }
@@ -363,6 +454,18 @@ class programme_cohort_helper {
 
         $row->timecreated = $now;
         $newid = (int)$DB->insert_record('local_btiportal_programme_cohort', $row);
+        if ($shortcourse) {
+            $savedfees = short_course_run_helper::save_for_intake(
+                $newid,
+                $shorttotalminor,
+                $shortdepositminor,
+                programme_fees_helper::currency_for_programme($programmeid),
+                $shortmastercourseid
+            );
+            if (empty($savedfees['ok'])) {
+                return ['ok' => false, 'errors' => $savedfees['errors'] ?? []];
+            }
+        }
         if ($academicyearid > 0 && $semesterid > 0) {
             intake_period_helper::sync_intake_default($newid);
         }
@@ -372,6 +475,12 @@ class programme_cohort_helper {
     public static function delete_intake(int $id, int $programmeid): bool {
         global $DB;
         if (!self::table_exists() || $id <= 0) {
+            return false;
+        }
+        if (short_course_run_helper::is_short_programme($programmeid)
+                && (short_course_run_helper::get_for_intake($id) !== null
+                    || short_course_run_helper::has_checkout_history($id))) {
+            // Keep the cloned Moodle course and billing history attached to its intake.
             return false;
         }
         return $DB->delete_records('local_btiportal_programme_cohort', ['id' => $id, 'programmeid' => $programmeid]);
@@ -459,7 +568,7 @@ class programme_cohort_helper {
             }
         }
 
-        if ($curriculumid <= 0) {
+        if ($curriculumid <= 0 && !short_course_run_helper::is_short_programme($programmeid)) {
             $hascurriculum = $DB->record_exists_select(
                 'local_btiportal_curriculum',
                 'programmeid = ? AND status = ?',

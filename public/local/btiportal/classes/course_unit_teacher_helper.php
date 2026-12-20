@@ -26,12 +26,22 @@ class course_unit_teacher_helper {
         $teachingrole = strtolower(trim((string)($input['teachingrole'] ?? '')));
         $isprimary = !empty($input['isprimary']) ? 1 : 0;
         $status = strtolower(trim((string)($input['status'] ?? 'active')));
+        $offeringid = (int)($input['offeringid'] ?? 0);
         $academicyearid = (int)($input['academicyearid'] ?? 0);
         $semesterid = (int)($input['semesterid'] ?? 0);
 
         $errors = [];
         if ($courseunitid <= 0 || !$DB->record_exists('local_btiportal_course_unit', ['id' => $courseunitid])) {
             $errors[] = ['field' => 'courseunitid', 'message' => 'Course unit not found'];
+        }
+        $offering = $offeringid > 0 ? $DB->get_record('local_btiportal_intake_offering', ['id' => $offeringid, 'status' => 'active']) : false;
+        if (!$offering) {
+            $errors[] = ['field' => 'offeringid', 'message' => 'Select an active intake offering'];
+        } else if ((int)$offering->courseunitid !== $courseunitid) {
+            $errors[] = ['field' => 'offeringid', 'message' => 'Offering does not belong to this course unit'];
+        } else {
+            $academicyearid = (int)$offering->academicyearid;
+            $semesterid = (int)$offering->semesterid;
         }
         if ($userid <= 0 || !$DB->record_exists('user', ['id' => $userid, 'deleted' => 0])) {
             $errors[] = ['field' => 'userid', 'message' => 'Moodle user not found'];
@@ -60,6 +70,7 @@ class course_unit_teacher_helper {
         if ($status === 'active') {
             $dup = $DB->get_record('local_btiportal_course_unit_teacher', [
                 'courseunitid' => $courseunitid,
+                'offeringid' => $offeringid,
                 'userid' => $userid,
                 'teachingrole' => $teachingrole,
                 'status' => 'active',
@@ -72,7 +83,7 @@ class course_unit_teacher_helper {
                     'message' => 'User already has this active teaching role on the course unit for this period',
                 ]]];
             }
-            $roleerr = self::check_role_uniqueness($courseunitid, $teachingrole, $isprimary, null, $academicyearid, $semesterid);
+            $roleerr = self::check_role_uniqueness($courseunitid, $teachingrole, $isprimary, null, $academicyearid, $semesterid, $offeringid);
             if ($roleerr) {
                 return ['ok' => false, 'errors' => $roleerr];
             }
@@ -85,17 +96,18 @@ class course_unit_teacher_helper {
         $transaction = $DB->start_delegated_transaction();
         try {
             if ($isprimary && $status === 'active') {
-                self::clear_primary_flags($courseunitid, null, $academicyearid, $semesterid);
+                self::clear_primary_flags($courseunitid, null, $academicyearid, $semesterid, $offeringid);
             }
             if ($teachingrole === academic_constants::ROLE_PRIMARY_LECTURER && $status === 'active') {
-                self::demote_other_primary_lecturers($courseunitid, null, $academicyearid, $semesterid);
+                self::demote_other_primary_lecturers($courseunitid, null, $academicyearid, $semesterid, $offeringid);
             }
             if ($teachingrole === academic_constants::ROLE_COURSE_COORDINATOR && $status === 'active') {
-                self::demote_other_coordinators($courseunitid, null, $academicyearid, $semesterid);
+                self::demote_other_coordinators($courseunitid, null, $academicyearid, $semesterid, $offeringid);
             }
 
             $id = $DB->insert_record('local_btiportal_course_unit_teacher', (object)[
                 'courseunitid' => $courseunitid,
+                'offeringid' => $offeringid,
                 'userid' => $userid,
                 'teachingrole' => $teachingrole,
                 'isprimary' => $isprimary,
@@ -112,8 +124,7 @@ class course_unit_teacher_helper {
             return ['ok' => false, 'errors' => [['field' => '', 'message' => $e->getMessage()]]];
         }
 
-        self::sync_legacy_unit_teacher($courseunitid, $userid, $status);
-        self::enrol_teacher_on_moodle_course($courseunitid, $userid, $status);
+        self::enrol_teacher_on_offering($offeringid, $userid, $status);
 
         return ['ok' => true, 'record' => self::get($id)];
     }
@@ -130,6 +141,9 @@ class course_unit_teacher_helper {
         if ((string)$row->status === 'removed') {
             return ['ok' => false, 'errors' => [['field' => 'id', 'message' => 'Cannot update a removed assignment']]];
         }
+        if ((int)($row->offeringid ?? 0) <= 0) {
+            return ['ok' => false, 'errors' => [['field' => 'offeringid', 'message' => 'Legacy assignments must be reassigned to an intake offering before editing']]];
+        }
 
         $teachingrole = array_key_exists('teachingrole', $input)
             ? strtolower(trim((string)$input['teachingrole'])) : (string)$row->teachingrole;
@@ -137,12 +151,24 @@ class course_unit_teacher_helper {
             ? (!empty($input['isprimary']) ? 1 : 0) : (int)$row->isprimary;
         $status = array_key_exists('status', $input)
             ? strtolower(trim((string)$input['status'])) : (string)$row->status;
+        $offeringid = (int)($row->offeringid ?? 0);
+        $offering = $DB->get_record('local_btiportal_intake_offering', [
+            'id' => $offeringid,
+            'courseunitid' => (int)$row->courseunitid,
+            'status' => 'active',
+        ]);
+        if (!$offering) {
+            return ['ok' => false, 'errors' => [['field' => 'offeringid', 'message' => 'Assignment no longer belongs to an active intake offering']]];
+        }
         $academicyearid = array_key_exists('academicyearid', $input)
             ? (int)$input['academicyearid'] : (int)($row->academicyearid ?? 0);
         $semesterid = array_key_exists('semesterid', $input)
             ? (int)$input['semesterid'] : (int)($row->semesterid ?? 0);
 
         $errors = [];
+        if ($academicyearid !== (int)$offering->academicyearid || $semesterid !== (int)$offering->semesterid) {
+            $errors[] = ['field' => 'offeringid', 'message' => 'Academic year and semester are fixed by the selected intake offering'];
+        }
         if (!in_array($teachingrole, academic_constants::TEACHING_ROLES, true)) {
             $errors[] = ['field' => 'teachingrole', 'message' => 'Invalid teaching role'];
         }
@@ -171,6 +197,7 @@ class course_unit_teacher_helper {
         if ($status === 'active') {
             $dup = $DB->get_record('local_btiportal_course_unit_teacher', [
                 'courseunitid' => (int)$row->courseunitid,
+                'offeringid' => $offeringid,
                 'userid' => (int)$row->userid,
                 'teachingrole' => $teachingrole,
                 'status' => 'active',
@@ -192,13 +219,13 @@ class course_unit_teacher_helper {
         $transaction = $DB->start_delegated_transaction();
         try {
             if ($isprimary && $status === 'active') {
-                self::clear_primary_flags((int)$row->courseunitid, $id, $academicyearid, $semesterid);
+                self::clear_primary_flags((int)$row->courseunitid, $id, $academicyearid, $semesterid, $offeringid);
             }
             if ($teachingrole === academic_constants::ROLE_PRIMARY_LECTURER && $status === 'active') {
-                self::demote_other_primary_lecturers((int)$row->courseunitid, $id, $academicyearid, $semesterid);
+                self::demote_other_primary_lecturers((int)$row->courseunitid, $id, $academicyearid, $semesterid, $offeringid);
             }
             if ($teachingrole === academic_constants::ROLE_COURSE_COORDINATOR && $status === 'active') {
-                self::demote_other_coordinators((int)$row->courseunitid, $id, $academicyearid, $semesterid);
+                self::demote_other_coordinators((int)$row->courseunitid, $id, $academicyearid, $semesterid, $offeringid);
             }
             $row->teachingrole = $teachingrole;
             $row->isprimary = $isprimary;
@@ -212,7 +239,12 @@ class course_unit_teacher_helper {
             return ['ok' => false, 'errors' => [['field' => '', 'message' => $e->getMessage()]]];
         }
 
-        self::sync_legacy_unit_teacher((int)$row->courseunitid, (int)$row->userid, $status);
+        if ($offeringid > 0) {
+            self::enrol_teacher_on_offering($offeringid, (int)$row->userid, $status);
+        } else {
+            self::sync_legacy_unit_teacher((int)$row->courseunitid, (int)$row->userid, $status);
+            self::enrol_teacher_on_moodle_course((int)$row->courseunitid, (int)$row->userid, $status);
+        }
 
         return ['ok' => true, 'record' => self::format($row)];
     }
@@ -232,8 +264,12 @@ class course_unit_teacher_helper {
         $row->isprimary = 0;
         $row->timeremoved = time();
         $DB->update_record('local_btiportal_course_unit_teacher', $row);
-        self::sync_legacy_unit_teacher((int)$row->courseunitid, (int)$row->userid, 'removed');
-        self::enrol_teacher_on_moodle_course((int)$row->courseunitid, (int)$row->userid, 'removed');
+        if ((int)($row->offeringid ?? 0) > 0) {
+            self::enrol_teacher_on_offering((int)$row->offeringid, (int)$row->userid, 'removed');
+        } else {
+            self::sync_legacy_unit_teacher((int)$row->courseunitid, (int)$row->userid, 'removed');
+            self::enrol_teacher_on_moodle_course((int)$row->courseunitid, (int)$row->userid, 'removed');
+        }
         return ['ok' => true, 'record' => self::format($row)];
     }
 
@@ -326,18 +362,43 @@ class course_unit_teacher_helper {
         lecturer_teaching_helper::remove_moodle_course($userid, $courseid, false);
     }
 
+    /** Enrol/remove a lecturer only on the Moodle course owned by this offering. */
+    private static function enrol_teacher_on_offering(int $offeringid, int $userid, string $status): void {
+        global $DB;
+        $offering = $DB->get_record('local_btiportal_intake_offering', ['id' => $offeringid], 'id,moodlecourseid', IGNORE_MISSING);
+        if (!$offering || (int)$offering->moodlecourseid <= 1) {
+            return;
+        }
+        $courseid = (int)$offering->moodlecourseid;
+        if ($status === 'active') {
+            lecturer_teaching_helper::ensure_editing_teacher_for_assigned_course($userid, $courseid);
+            return;
+        }
+        if (!$DB->record_exists('local_btiportal_course_unit_teacher', [
+            'offeringid' => $offeringid, 'userid' => $userid, 'status' => 'active',
+        ])) {
+            lecturer_teaching_helper::remove_moodle_course($userid, $courseid, false);
+        }
+    }
+
     /**
      * @return array{ok:bool,record?:array,errors?:list}
      */
-    public static function set_primary(int $courseunitid, int $userid): array {
+    public static function set_primary(int $courseunitid, int $userid, int $offeringid = 0): array {
         global $DB;
 
         if (!$DB->record_exists('local_btiportal_course_unit', ['id' => $courseunitid])) {
             return ['ok' => false, 'errors' => [['field' => 'courseunitid', 'message' => 'Course unit not found']]];
         }
+        if ($offeringid <= 0 || !$DB->record_exists('local_btiportal_intake_offering', [
+            'id' => $offeringid, 'courseunitid' => $courseunitid, 'status' => 'active',
+        ])) {
+            return ['ok' => false, 'errors' => [['field' => 'offeringid', 'message' => 'Select a valid active intake offering']]];
+        }
 
         $row = $DB->get_record('local_btiportal_course_unit_teacher', [
             'courseunitid' => $courseunitid,
+            'offeringid' => $offeringid,
             'userid' => $userid,
             'teachingrole' => academic_constants::ROLE_PRIMARY_LECTURER,
             'status' => 'active',
@@ -346,8 +407,8 @@ class course_unit_teacher_helper {
             // Allow promoting an active co-lecturer? Brief says set primary — require primary_lecturer role row.
             $any = $DB->get_record_select(
                 'local_btiportal_course_unit_teacher',
-                'courseunitid = ? AND userid = ? AND status = ?',
-                [$courseunitid, $userid, 'active'],
+                'courseunitid = ? AND offeringid = ? AND userid = ? AND status = ?',
+                [$courseunitid, $offeringid, $userid, 'active'],
                 '*',
                 IGNORE_MULTIPLE
             );
@@ -363,8 +424,8 @@ class course_unit_teacher_helper {
 
         $transaction = $DB->start_delegated_transaction();
         try {
-            self::clear_primary_flags($courseunitid, (int)$row->id);
-            self::demote_other_primary_lecturers($courseunitid, (int)$row->id);
+            self::clear_primary_flags($courseunitid, (int)$row->id, (int)$row->academicyearid, (int)$row->semesterid, $offeringid);
+            self::demote_other_primary_lecturers($courseunitid, (int)$row->id, (int)$row->academicyearid, (int)$row->semesterid, $offeringid);
             $row->teachingrole = academic_constants::ROLE_PRIMARY_LECTURER;
             $row->isprimary = 1;
             $row->status = 'active';
@@ -375,7 +436,7 @@ class course_unit_teacher_helper {
             return ['ok' => false, 'errors' => [['field' => '', 'message' => $e->getMessage()]]];
         }
 
-        self::sync_legacy_unit_teacher($courseunitid, $userid, 'active');
+        self::enrol_teacher_on_offering($offeringid, $userid, 'active');
 
         return ['ok' => true, 'record' => self::format($row)];
     }
@@ -420,7 +481,8 @@ class course_unit_teacher_helper {
         int $isprimary,
         ?int $excludeid,
         int $academicyearid = 0,
-        int $semesterid = 0
+        int $semesterid = 0,
+        int $offeringid = 0
     ): array {
         // Uniqueness is enforced by demote_other_* inside the transaction.
         return [];
@@ -430,11 +492,16 @@ class course_unit_teacher_helper {
         int $courseunitid,
         ?int $excludeid,
         int $academicyearid = 0,
-        int $semesterid = 0
+        int $semesterid = 0,
+        int $offeringid = 0
     ): void {
         global $DB;
         $sql = 'courseunitid = ? AND isprimary = 1 AND academicyearid = ? AND semesterid = ?';
         $params = [$courseunitid, $academicyearid, $semesterid];
+        if ($offeringid > 0) {
+            $sql .= ' AND offeringid = ?';
+            $params[] = $offeringid;
+        }
         if ($excludeid) {
             $sql .= ' AND id <> ?';
             $params[] = $excludeid;
@@ -446,12 +513,17 @@ class course_unit_teacher_helper {
         int $courseunitid,
         ?int $excludeid,
         int $academicyearid = 0,
-        int $semesterid = 0
+        int $semesterid = 0,
+        int $offeringid = 0
     ): void {
         global $DB;
         $sql = "courseunitid = ? AND teachingrole = ? AND status = 'active'
                 AND academicyearid = ? AND semesterid = ?";
         $params = [$courseunitid, academic_constants::ROLE_PRIMARY_LECTURER, $academicyearid, $semesterid];
+        if ($offeringid > 0) {
+            $sql .= ' AND offeringid = ?';
+            $params[] = $offeringid;
+        }
         if ($excludeid) {
             $sql .= ' AND id <> ?';
             $params[] = $excludeid;
@@ -468,12 +540,17 @@ class course_unit_teacher_helper {
         int $courseunitid,
         ?int $excludeid,
         int $academicyearid = 0,
-        int $semesterid = 0
+        int $semesterid = 0,
+        int $offeringid = 0
     ): void {
         global $DB;
         $sql = "courseunitid = ? AND teachingrole = ? AND status = 'active'
                 AND academicyearid = ? AND semesterid = ?";
         $params = [$courseunitid, academic_constants::ROLE_COURSE_COORDINATOR, $academicyearid, $semesterid];
+        if ($offeringid > 0) {
+            $sql .= ' AND offeringid = ?';
+            $params[] = $offeringid;
+        }
         if ($excludeid) {
             $sql .= ' AND id <> ?';
             $params[] = $excludeid;
@@ -491,6 +568,7 @@ class course_unit_teacher_helper {
         return [
             'id' => (int)$row->id,
             'courseunitid' => (int)$row->courseunitid,
+            'offeringid' => (int)($row->offeringid ?? 0),
             'userid' => (int)$row->userid,
             'teachingrole' => (string)$row->teachingrole,
             'isprimary' => (int)$row->isprimary,
@@ -509,6 +587,7 @@ class course_unit_teacher_helper {
         return [
             'id' => new \core_external\external_value(PARAM_INT, 'id'),
             'courseunitid' => new \core_external\external_value(PARAM_INT, 'courseunitid'),
+            'offeringid' => new \core_external\external_value(PARAM_INT, 'Intake offering id'),
             'userid' => new \core_external\external_value(PARAM_INT, 'userid'),
             'teachingrole' => new \core_external\external_value(PARAM_ALPHANUMEXT, 'teachingrole'),
             'isprimary' => new \core_external\external_value(PARAM_INT, 'isprimary'),

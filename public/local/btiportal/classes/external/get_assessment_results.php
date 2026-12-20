@@ -29,6 +29,7 @@ class get_assessment_results extends external_api {
         return new external_single_structure([
             'cmid' => new external_value(PARAM_INT, 'CM id'),
             'quizid' => new external_value(PARAM_INT, 'Quiz id'),
+            'offeringid' => new external_value(PARAM_INT, 'Intake offering id'),
             'name' => new external_value(PARAM_TEXT, 'Name'),
             'grademax' => new external_value(PARAM_FLOAT, 'Max grade'),
             'students' => new external_value(PARAM_INT, 'Enrolled students'),

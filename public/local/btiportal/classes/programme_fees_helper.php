@@ -207,6 +207,9 @@ class programme_fees_helper {
             'duration' => $duration,
             'durationunit' => $durationunit,
             'durationText' => $durationtext,
+            'deliveryModel' => programme_helper::delivery_model($programmeid),
+            'shortCourseTotalFeeMinor' => (int)$fees['tuition'],
+            'shortCourseDepositMinor' => (int)$fees['initialcourse'],
             'cohorts' => $cohortpayload,
         ];
     }

@@ -757,12 +757,14 @@ class assessment_helper {
         if ($module === self::MODULE_QUIZ && $assessmenttype === self::TYPE_FINAL) {
             $unitid = 0;
         }
+        $offering = intake_offering_helper::get_for_course($courseid);
         $now = time();
         $existing = $DB->get_record('local_btiportal_assessment_meta', ['cmid' => $cmid]);
         $record = (object)[
             'cmid' => $cmid,
             'courseid' => $courseid,
             'unitid' => $unitid,
+            'offeringid' => $offering ? (int)$offering->id : 0,
             'module' => $module,
             'instanceid' => $instanceid,
             'assessmenttype' => $assessmenttype,
@@ -1082,9 +1084,13 @@ class assessment_helper {
         $assessmenttype = self::normalize_type((string)$assessmenttype);
         $programmefinalauthorized = self::programme_final_authorized($cm, $meta, $userid);
 
+        $offering = intake_offering_helper::get_for_course((int)$cm->course);
         return [
             'cmid' => (int)$cm->id,
             'courseid' => (int)$cm->course,
+            'offeringid' => $meta && isset($meta->offeringid) && (int)$meta->offeringid > 0
+                ? (int)$meta->offeringid
+                : ($offering ? (int)$offering->id : 0),
             'unitid' => $module === self::MODULE_QUIZ && $assessmenttype === self::TYPE_FINAL
                 ? 0
                 : (int)$cm->section,
@@ -1116,6 +1122,9 @@ class assessment_helper {
     public static function get_one(int $cmid, int $userid): array {
         global $DB;
         $cm = get_coursemodule_from_id(null, $cmid, 0, false, MUST_EXIST);
+        if (!student_assessment_entitlement_helper::can_see_course_assessments($userid, (int)$cm->course)) {
+            throw new \moodle_exception('nopermissions', 'error', '', 'view assessment for intake offering');
+        }
         $context = \context_course::instance((int)$cm->course);
         $canview = is_enrolled($context, $userid, '', true)
             || is_siteadmin($userid)
@@ -1581,6 +1590,10 @@ class assessment_helper {
         $quiz = $DB->get_record('quiz', ['id' => $cm->instance], '*', MUST_EXIST);
         $context = \context_course::instance((int)$cm->course);
         $students = get_enrolled_users($context, 'mod/quiz:attempt', 0, 'u.id, u.firstname, u.lastname, u.email');
+        $offering = intake_offering_helper::get_for_course((int)$cm->course);
+        if ($offering) {
+            $students = array_filter($students, static fn($student) => intake_offering_helper::student_belongs_to_offering((int)$student->id, $offering));
+        }
         $attempts = $DB->get_records('quiz_attempts', ['quiz' => $quiz->id, 'preview' => 0], 'userid ASC, attempt ASC');
         $grades = $DB->get_records('quiz_grades', ['quiz' => $quiz->id], '', 'userid, grade');
         $flags = $DB->get_records('local_btiportal_exam_flag', ['quizid' => $quiz->id]);
@@ -1651,6 +1664,7 @@ class assessment_helper {
         return [
             'cmid' => $cmid,
             'quizid' => (int)$quiz->id,
+            'offeringid' => $offering ? (int)$offering->id : 0,
             'name' => (string)$quiz->name,
             'grademax' => $maxgrade,
             'students' => count($students),
@@ -1672,26 +1686,31 @@ class assessment_helper {
     ): void {
         global $DB;
 
+        if (intake_offering_helper::is_master_course($courseid)) {
+            throw new \moodle_exception('nopermissions', 'error', '', 'assessments must be managed in an intake offering course');
+        }
+        $offering = intake_offering_helper::get_for_course($courseid);
+        if (!$offering) {
+            throw new \moodle_exception('nopermissions', 'error', '', 'assessment is not linked to an intake offering');
+        }
         $context = \context_course::instance($courseid);
         if (is_siteadmin($userid)) {
             return;
         }
-        $meta = $cmid ? $DB->get_record('local_btiportal_assessment_meta', ['cmid' => $cmid]) : false;
-        $isfinal = $meta
-            && self::normalize_type((string)$meta->assessmenttype) === self::TYPE_FINAL;
-        $isassignedteacher = $isfinal
-            ? lecturer_teaching_helper::user_teaches_moodle_course($userid, $courseid)
-            : gradebook_helper::user_is_unit_teacher($userid, $courseid, $sectionid);
-        if ($isassignedteacher) {
-            if (has_capability('moodle/course:manageactivities', $context)
-                || has_capability('mod/quiz:manage', $context)
-                || has_capability('mod/quiz:addinstance', $context)
-                || has_capability('mod/assign:addinstance', $context)
-            ) {
+        if ($offering) {
+            $isofferingteacher = $DB->record_exists('local_btiportal_course_unit_teacher', [
+                'offeringid' => (int)$offering->id,
+                'userid' => $userid,
+                'status' => 'active',
+            ]);
+            if ($isofferingteacher && (has_capability('moodle/course:manageactivities', $context)
+                    || has_capability('mod/quiz:manage', $context)
+                    || has_capability('mod/quiz:addinstance', $context)
+                    || has_capability('mod/assign:addinstance', $context))) {
                 return;
             }
+            throw new \moodle_exception('nopermissions', 'error', '', 'manage intake offering assessment');
         }
-        throw new \moodle_exception('nopermissions', 'error', '', 'manage assessment');
     }
 
     protected static function question_id_for_slot(int $slotid, int $cmid): int {

@@ -59,6 +59,9 @@ class get_student_context extends external_api {
                 'paid' => new external_value(PARAM_BOOL, 'Server-confirmed initial course fee paid'),
                 'currency' => new external_value(PARAM_ALPHA, 'Currency code'),
                 'paid_at' => new external_value(PARAM_INT, 'Latest verified payment time', VALUE_OPTIONAL),
+                'delivery_model' => new external_value(PARAM_ALPHANUMEXT, 'short_course|semester_based', VALUE_DEFAULT, 'semester_based'),
+                'deposit_amount' => new external_value(PARAM_INT, 'Required first deposit for a short course', VALUE_DEFAULT, 0),
+                'configured' => new external_value(PARAM_BOOL, 'Saved short-course intake fee configuration exists', VALUE_DEFAULT, true),
             ]),
             'access' => new external_single_structure([
                 'allowed' => new external_value(PARAM_BOOL, 'Portal learning access'),
@@ -78,6 +81,19 @@ class get_student_context extends external_api {
                 'semester_startdate' => new external_value(PARAM_INT, 'Resolved semester start unix', VALUE_OPTIONAL),
                 'period_source' => new external_value(PARAM_ALPHANUMEXT, 'automatic or override scope', VALUE_OPTIONAL),
             ], 'Assigned intake summary', VALUE_OPTIONAL),
+            'short_course' => new external_single_structure([
+                'intake_id' => new external_value(PARAM_INT, 'Programme intake id'),
+                'intake_name' => new external_value(PARAM_TEXT, 'Intake label'),
+                'course_id' => new external_value(PARAM_INT, 'Moodle course run id'),
+                'startdate' => new external_value(PARAM_INT, 'Run start date'),
+                'enddate' => new external_value(PARAM_INT, 'Run end date'),
+                'total_fee' => new external_value(PARAM_INT, 'Saved full course fee'),
+                'deposit_amount' => new external_value(PARAM_INT, 'Required deposit'),
+                'paid_amount' => new external_value(PARAM_INT, 'Verified short-course payments'),
+                'balance' => new external_value(PARAM_INT, 'Remaining short-course fee'),
+                'currency' => new external_value(PARAM_ALPHA, 'Fee currency'),
+                'setup_required' => new external_value(PARAM_BOOL, 'Admin must configure this intake before its bill or course is ready', VALUE_DEFAULT, false),
+            ], 'Short-course run and fee summary', VALUE_OPTIONAL),
         ]);
     }
 }

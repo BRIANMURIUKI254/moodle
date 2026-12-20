@@ -169,6 +169,11 @@ class student_course_access_helper {
             }
             foreach ($pathway[$bucket] as $i => $unit) {
                 $courseid = (int)($unit['moodlecourseid'] ?? 0);
+                $offeringcourseid = intake_offering_helper::course_for_student_unit($userid, $unit);
+                if ($offeringcourseid > 1) {
+                    $courseid = $offeringcourseid;
+                    $pathway[$bucket][$i]['moodlecourseid'] = $offeringcourseid;
+                }
                 $access = self::course_access($userid, $courseid, $unit);
                 $pathway[$bucket][$i]['moodleenrolled'] = $access['enrolled'];
                 $pathway[$bucket][$i]['moodleaccessible'] = $access['accessible'];

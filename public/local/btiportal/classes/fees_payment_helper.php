@@ -446,6 +446,17 @@ class fees_payment_helper {
 
     private static function semester_paid_for_attempt(\stdClass $attempt): bool {
         $userid = (int)$attempt->userid;
+        $feetype = strtolower(trim((string)($attempt->feetype ?? '')));
+        if ($feetype === admissions_payment_helper::FEE_REGISTRATION
+                || $feetype === admissions_payment_helper::FEE_COURSE) {
+            $app = admissions_application_helper::get_by_reference((string)($attempt->applicationreference ?? ''));
+            if (!$app) {
+                return false;
+            }
+            return $feetype === admissions_payment_helper::FEE_REGISTRATION
+                ? (int)$app->registrationpaid === 1
+                : (int)$app->coursepaid === 1;
+        }
         $ay = (int)($attempt->academicyearid ?? 0);
         $sem = (int)($attempt->semesterid ?? 0);
         if ($ay > 0 && $sem > 0) {
@@ -472,17 +483,23 @@ class fees_payment_helper {
         if ($feetype === admissions_payment_helper::FEE_REGISTRATION
             || $feetype === admissions_payment_helper::FEE_COURSE) {
             if ($attempt->status === self::STATUS_SUCCESS) {
-                $complete = admissions_payment_helper::complete_success($attempt, $reference);
-                if (empty($complete['ok'])) {
-                    return $complete;
+                $completion = admissions_payment_helper::complete_success($attempt, $reference);
+                if (empty($completion['ok'])) {
+                    return ['ok' => false, 'errors' => $completion['errors'] ?? [['field' => '', 'message' => 'Could not record the verified admissions payment']]];
+                }
+                if ($feetype === admissions_payment_helper::FEE_COURSE) {
+                    self::finalize_short_course_after_deposit($attempt);
                 }
                 return ['ok' => true, 'accepted' => true, 'already' => true];
             }
-            $complete = admissions_payment_helper::complete_success($attempt, $reference);
-            if (empty($complete['ok'])) {
-                return $complete;
+            $completion = admissions_payment_helper::complete_success($attempt, $reference);
+            if (empty($completion['ok'])) {
+                return ['ok' => false, 'errors' => $completion['errors'] ?? [['field' => '', 'message' => 'Could not record the verified admissions payment']]];
             }
             self::mark_attempt($reference, self::STATUS_SUCCESS);
+            if ($feetype === admissions_payment_helper::FEE_COURSE) {
+                self::finalize_short_course_after_deposit($attempt);
+            }
             return ['ok' => true, 'accepted' => true, 'already' => false];
         }
 
@@ -509,6 +526,27 @@ class fees_payment_helper {
         self::mark_attempt($reference, self::STATUS_SUCCESS);
 
         return ['ok' => true, 'accepted' => true, 'already' => false];
+    }
+
+    private static function finalize_short_course_after_deposit(\stdClass $attempt): void {
+        $applicationreference = trim((string)($attempt->applicationreference ?? ''));
+        if ($applicationreference === ''
+                || !short_course_run_helper::is_short_programme((int)$attempt->programmeid)) {
+            return;
+        }
+        $application = admissions_application_helper::get_by_reference($applicationreference);
+        if (!$application || (int)$application->coursepaid !== 1) {
+            return;
+        }
+        $intakeid = (int)($attempt->cohortid ?? $application->assignedcohortid ?? $application->requestedcohortid ?? 0);
+        $result = admissions_enrolment_helper::finalize_intake_for_application(
+            $applicationreference,
+            $intakeid,
+            'short_course_deposit'
+        );
+        if (empty($result['ok'])) {
+            debugging('Short-course fee is confirmed, but intake enrolment could not be finalized: ' . ($result['errors'][0]['message'] ?? 'unknown error'));
+        }
     }
 
     public static function process_webhook_payload(string $rawbody, ?string $signature): array {

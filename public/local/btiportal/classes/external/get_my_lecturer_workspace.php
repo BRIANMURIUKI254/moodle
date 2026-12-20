@@ -220,6 +220,8 @@ class get_my_lecturer_workspace extends external_api {
             'programmecourses' => new external_multiple_structure(
                 new external_single_structure([
                     'courseid' => new external_value(PARAM_INT, 'Moodle programme course id'),
+                    'offeringid' => new external_value(PARAM_INT, 'Intake offering id'),
+                    'programmecohortid' => new external_value(PARAM_INT, 'Admissions intake id'),
                     'programmeid' => new external_value(PARAM_INT, 'Academic programme id'),
                     'programmecode' => new external_value(PARAM_TEXT, 'Programme code'),
                     'programmename' => new external_value(PARAM_TEXT, 'Programme name'),
