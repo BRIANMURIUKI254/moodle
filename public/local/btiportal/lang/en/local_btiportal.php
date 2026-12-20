@@ -224,3 +224,6 @@ $string['admissions_registration_fee_override'] = 'Registration fee override (op
 $string['admissions_initial_course_fee_override'] = 'Initial course fee override (optional)';
 $string['admissions_cancel_edit'] = 'Cancel edit';
 $string['admissions_edit_intake_hint'] = 'Edit an existing intake:';
+$string['programme_accreditation_admin'] = 'Programme accreditation';
+$string['programme_accreditation_label'] = 'Accreditation body or details';
+$string['programme_accreditation_saved'] = 'Programme accreditation saved.';
