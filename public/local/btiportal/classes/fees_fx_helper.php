@@ -191,8 +191,16 @@ class fees_fx_helper {
                 $row['amount'] = (int) $pres['amount'];
                 $row['currency'] = (string) $pres['currency'];
             }
+            foreach (['amount_paid', 'balance'] as $field) {
+                if (isset($bill[$field])) {
+                    $value = self::present_minor((int)$bill[$field], (string)$bill['currency']);
+                    if (!empty($value['ok'])) {
+                        $row[$field] = (int)$value['amount'];
+                    }
+                }
+            }
             if (($bill['status'] ?? '') !== 'Paid') {
-                $newtotal += (int) $row['amount'];
+                $newtotal += (int)($row['balance'] ?? $row['amount']);
             }
             $out[] = $row;
         }

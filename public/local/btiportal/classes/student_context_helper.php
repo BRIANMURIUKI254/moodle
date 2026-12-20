@@ -17,6 +17,14 @@ class student_context_helper {
         $raw = student_profile_helper::get_by_userid($userid);
         $profile = self::build_profile_payload($user, $raw);
         $semesterfees = student_semester_fees_helper::current_semester_status($userid);
+        $paidmeta = [
+            'amount_paid' => (int)($semesterfees['amount_paid'] ?? 0),
+            'currency' => (string)$semesterfees['currency'],
+        ];
+        $paidpresent = fees_fx_helper::present_minor($paidmeta['amount_paid'], $paidmeta['currency']);
+        if (!empty($paidpresent['ok'])) {
+            $paidmeta = ['amount_paid' => (int)$paidpresent['amount'], 'currency' => (string)$paidpresent['currency']];
+        }
         $sempresent = fees_fx_helper::present_minor(
             (int) $semesterfees['amount'],
             (string) $semesterfees['currency']
@@ -31,7 +39,6 @@ class student_context_helper {
             'source' => '',
             'reference' => '',
         ];
-        $paidmeta = student_fees_helper::get_amount_paid_minor($userid);
         $allowed = fees_gate_helper::access_allowed($userid);
         $reason = null;
         if (fees_gate_helper::is_enabled()
@@ -113,71 +120,6 @@ class student_context_helper {
                     $coursecurrency = $paymentcurrency;
                 }
                 $courseattempt = $attempt;
-            }
-        }
-
-        // Semester invoice payments are recorded as verified Paystack attempts keyed to
-        // the student's academic year and semester. Sum all successful periods, not just
-        // the currently selected semester. The per-semester paid ledger is also used for
-        // staff-recorded payments, but is skipped where a Paystack attempt already
-        // represents that period so a payment is not counted twice.
-        if (fees_payment_helper::attempts_table_exists()
-            && fees_payment_helper::attempt_has_semester_fields()) {
-            $semesterattempts = $DB->get_records_select(
-                'local_btiportal_fees_payment_attempt',
-                'userid = :userid AND status = :success AND academicyearid > 0 AND semesterid > 0',
-                ['userid' => $userid, 'success' => fees_payment_helper::STATUS_SUCCESS],
-                'timemodified ASC',
-                'id, amount, currency, academicyearid, semesterid, timemodified'
-            );
-            foreach ($semesterattempts as $attempt) {
-                $amount = max(0, (int)$attempt->amount);
-                $currency = strtoupper(trim((string)($attempt->currency ?: $paymentcurrency)));
-                if ($amount <= 0) {
-                    continue;
-                }
-                if ($paymentcurrency !== $currency) {
-                    $presented = fees_fx_helper::present_minor($amount, $currency);
-                    if (empty($presented['ok']) || strtoupper((string)$presented['currency']) !== $paymentcurrency) {
-                        continue;
-                    }
-                    $amount = (int)$presented['amount'];
-                }
-                $coursepaid += $amount;
-                $coursecurrency = $paymentcurrency;
-                $paidsemesterperiods[(int)$attempt->academicyearid . ':' . (int)$attempt->semesterid] = true;
-                $courseattempt = $attempt;
-            }
-        }
-
-        if (student_semester_fees_helper::table_exists()) {
-            $semesterrows = $DB->get_records('local_btiportal_student_semester_fees', [
-                'userid' => $userid,
-                'status' => student_semester_fees_helper::STATUS_PAID,
-            ]);
-            foreach ($semesterrows as $row) {
-                $periodkey = (int)$row->academicyearid . ':' . (int)$row->semesterid;
-                if (isset($paidsemesterperiods[$periodkey])) {
-                    continue;
-                }
-                $amount = max(0, (int)$row->amount);
-                $currency = strtoupper(trim((string)($row->currency ?: $paymentcurrency)));
-                if ($amount <= 0) {
-                    continue;
-                }
-                if ($paymentcurrency !== $currency) {
-                    $presented = fees_fx_helper::present_minor($amount, $currency);
-                    if (empty($presented['ok']) || strtoupper((string)$presented['currency']) !== $paymentcurrency) {
-                        continue;
-                    }
-                    $amount = (int)$presented['amount'];
-                }
-                $coursepaid += $amount;
-                $coursecurrency = $paymentcurrency;
-                $paidsemesterperiods[$periodkey] = true;
-                if (!$courseattempt || (int)($row->paid_at ?? 0) > (int)($courseattempt->timemodified ?? 0)) {
-                    $courseattempt = (object)['timemodified' => (int)($row->paid_at ?? 0)];
-                }
             }
         }
 

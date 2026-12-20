@@ -64,11 +64,9 @@ class student_semester_fees_helper {
         }
 
         $row = self::get_row($userid, (int)$period['academicyearid'], (int)$period['semesterid']);
-        if ($row) {
-            return (string)$row->status === self::STATUS_PAID;
-        }
-
-        return false;
+        // The intake marker records admission eligibility independently of bill settlement.
+        return ($row && (string)$row->status === self::STATUS_PAID)
+            || self::is_semester_paid($userid, (int)$period['academicyearid'], (int)$period['semesterid']);
     }
 
     /**
@@ -132,8 +130,15 @@ class student_semester_fees_helper {
             }
         }
 
-        if ($row && (string)$row->status === self::STATUS_PAID) {
+        if (semester_credit_helper::is_settled($row)) {
             return true;
+        }
+
+        // A final semester payment settles the published obligation, including prior credits.
+        $fee = semester_fees_helper::compute_student_total($programmeid, $academicyearid, $semesterid);
+        if (!empty($fee['published']) && (int)$fee['amount'] > 0) {
+            $amountminor = (int)$fee['amount'];
+            $currency = (string)$fee['currency'];
         }
 
         if ($row) {
@@ -352,8 +357,12 @@ class student_semester_fees_helper {
         }
 
         if (!$row) {
+            $summary = semester_credit_helper::summary($userid, (int)$period['programmeid'],
+                (int)$period['academicyearid'], (int)$period['semesterid'], $amount, $currency, null);
             return [
-                'status' => self::STATUS_UNPAID,
+                'status' => strtolower($summary['status']),
+                'amount_paid' => $summary['amount_paid'],
+                'balance' => $summary['balance'],
                 'paid_at' => 0,
                 'amount' => $amount,
                 'currency' => $currency,
@@ -362,8 +371,14 @@ class student_semester_fees_helper {
             ];
         }
 
+        $summary = semester_credit_helper::summary($userid, (int)$period['programmeid'],
+            (int)$period['academicyearid'], (int)$period['semesterid'],
+            (int)($row->amount > 0 ? $row->amount : $amount),
+            strtoupper((string)($row->currency ?: $currency)), $row);
         return [
-            'status' => (string)$row->status,
+            'status' => strtolower($summary['status']),
+            'amount_paid' => $summary['amount_paid'],
+            'balance' => $summary['balance'],
             'paid_at' => (int)$row->paid_at,
             'amount' => (int)($row->amount > 0 ? $row->amount : $amount),
             'currency' => strtoupper((string)($row->currency ?: $currency)),
@@ -383,10 +398,13 @@ class student_semester_fees_helper {
             }
         }
         $row = self::get_row($userid, $academicyearid, $semesterid);
-        if ($row) {
-            return (string)$row->status === self::STATUS_PAID;
+        if (!$period) {
+            return semester_credit_helper::is_settled($row);
         }
-        return false;
+        $fee = semester_fees_helper::compute_student_total((int)$period['programmeid'], $academicyearid, $semesterid);
+        $summary = semester_credit_helper::summary($userid, (int)$period['programmeid'], $academicyearid,
+            $semesterid, (int)$fee['amount'], (string)$fee['currency'], $row);
+        return $summary['status'] === 'Paid';
     }
 
     /**
@@ -410,7 +428,9 @@ class student_semester_fees_helper {
             'status' => self::STATUS_PAID,
         ]);
         foreach ($rows as $row) {
-            if ((int)$row->amount >= $fullminor) {
+            $summary = semester_credit_helper::summary($userid, $programmeid,
+                (int)$row->academicyearid, (int)$row->semesterid, $fullminor, (string)$row->currency, $row);
+            if ($summary['status'] === 'Paid') {
                 return true;
             }
         }
@@ -447,7 +467,9 @@ class student_semester_fees_helper {
                 (int)$p['semesterid']
             );
             $row = self::get_row($userid, (int)$p['academicyearid'], (int)$p['semesterid']);
-            $paid = ($row && (string)$row->status === self::STATUS_PAID) || $upfrontpaid;
+            $summary = semester_credit_helper::summary($userid, (int)$period['programmeid'],
+                (int)$p['academicyearid'], (int)$p['semesterid'], (int)$fee['amount'], (string)$fee['currency'], $row);
+            $paid = $summary['status'] === 'Paid' || $upfrontpaid;
             $dueat = (int)($row->due_at ?? $p['due_at'] ?? $fee['due_at']);
             $amount = (int)($row && $row->amount > 0 ? $row->amount : $fee['amount']);
             $cur = strtoupper((string)($row->currency ?? $fee['currency'] ?? $currency));
@@ -459,15 +481,15 @@ class student_semester_fees_helper {
                 $amount = 0;
             }
 
-            $displaystatus = 'Unpaid';
+            $displaystatus = $summary['status'];
             if ($paid) {
                 $displaystatus = 'Paid';
-            } else if ($dueat > 0 && $dueat < $now) {
+            } else if ($displaystatus === 'Unpaid' && $dueat > 0 && $dueat < $now) {
                 $displaystatus = 'Overdue';
             }
 
             if (!$paid && $amount > 0) {
-                $total += $amount;
+                $total += $summary['balance'];
             }
 
             $items[] = [
@@ -476,6 +498,8 @@ class student_semester_fees_helper {
                 'academic_year' => (string)$p['academic_year'],
                 'semester' => (string)$p['semester'],
                 'amount' => $amount,
+                'amount_paid' => $summary['amount_paid'],
+                'balance' => $summary['balance'],
                 'currency' => $cur,
                 'due_at' => $dueat,
                 'status' => $displaystatus,
@@ -521,20 +545,22 @@ class student_semester_fees_helper {
         $year = $DB->get_record('local_btiportal_academic_year', ['id' => $ay], 'id,name', IGNORE_MISSING);
         $sement = $DB->get_record('local_btiportal_semester', ['id' => $sem], 'id,name', IGNORE_MISSING);
         $row = self::get_row($userid, $ay, $sem);
-        $paid = $row && (string)$row->status === self::STATUS_PAID;
+        $summary = semester_credit_helper::summary($userid, $prog, $ay, $sem,
+            (int)$fee['amount'], (string)$fee['currency'], $row);
+        $paid = $summary['status'] === 'Paid';
         $dueat = (int)($row->due_at ?? $fee['due_at']);
         $amount = (int)($row && $row->amount > 0 ? $row->amount : $fee['amount']);
         $cur = strtoupper((string)($row->currency ?? $fee['currency'] ?? $currency));
 
-        $displaystatus = 'Unpaid';
+        $displaystatus = $summary['status'];
         if ($paid) {
             $displaystatus = 'Paid';
-        } else if ($dueat > 0 && $dueat < time()) {
+        } else if ($displaystatus === 'Unpaid' && $dueat > 0 && $dueat < time()) {
             $displaystatus = 'Overdue';
         }
 
         if (!$paid) {
-            $total += $amount;
+            $total += $summary['balance'];
         }
         $currency = $cur;
 
@@ -544,6 +570,8 @@ class student_semester_fees_helper {
             'academic_year' => $year ? (string)$year->name : '',
             'semester' => $sement ? (string)$sement->name : '',
             'amount' => $amount,
+            'amount_paid' => $summary['amount_paid'],
+            'balance' => $summary['balance'],
             'currency' => $cur,
             'due_at' => $dueat,
             'status' => $displaystatus,

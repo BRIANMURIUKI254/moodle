@@ -173,18 +173,13 @@ class admissions_enrolment_helper {
         string $source,
         string $paymentreference
     ): array {
+        // Retain the intake marker used by the existing learning-access workflow.
+        // Semester billing treats this marker as an admission event, not settlement.
         if ($programmeid > 0 && $academicyearid > 0 && $semesterid > 0) {
             student_semester_fees_helper::mark_semester_paid(
-                $userid,
-                $programmeid,
-                $academicyearid,
-                $semesterid,
-                $source,
-                $paymentreference,
-                0
+                $userid, $programmeid, $academicyearid, $semesterid, $source, $paymentreference, 0
             );
         }
-
         $enrol = student_fees_helper::enrol_programme_container_public($userid);
 
         return [
