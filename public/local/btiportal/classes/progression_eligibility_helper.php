@@ -45,23 +45,6 @@ class progression_eligibility_helper {
         $rule = self::get_active_rule((int)$profile['curriculumid'], $actiontype);
 
         if (!$rule) {
-            // Seed a default rule so portals are not stuck on rules_not_configured.
-            // Manual approval is off; eligibility still reflects live grades/completion.
-            $created = self::create_rule([
-                'curriculumid' => (int)$profile['curriculumid'],
-                'actiontype' => $actiontype,
-                'programmeid' => (int)($profile['programmeid'] ?? 0),
-                'mincompletedunits' => 0,
-                'maxfailedunits' => 999,
-                'requiremanualapproval' => 0,
-                'notes' => 'Auto-created default progression rule',
-            ], 0);
-            if (!empty($created['ok']) && !empty($created['record'])) {
-                $rule = $created['record'];
-            }
-        }
-
-        if (!$rule) {
             $eligibility = [
                 'userid' => $userid,
                 'actiontype' => $actiontype,
@@ -79,19 +62,6 @@ class progression_eligibility_helper {
                 'ok' => true,
                 'eligibility' => self::sanitize_for_external($eligibility),
             ];
-        }
-
-        // Also ensure promotion rule exists for the same curriculum (non-blocking).
-        if (!self::get_active_rule((int)$profile['curriculumid'], 'promotion')) {
-            self::create_rule([
-                'curriculumid' => (int)$profile['curriculumid'],
-                'actiontype' => 'promotion',
-                'programmeid' => (int)($profile['programmeid'] ?? 0),
-                'mincompletedunits' => 0,
-                'maxfailedunits' => 999,
-                'requiremanualapproval' => 0,
-                'notes' => 'Auto-created default promotion rule',
-            ], 0);
         }
 
         $state = 'eligible';
@@ -261,7 +231,7 @@ class progression_eligibility_helper {
 
         foreach ($units as $unit) {
             $summary['total']++;
-            $courseid = (int)($unit['moodlecourseid'] ?? $unit['courseid'] ?? 0);
+            $courseid = intake_offering_helper::course_for_student_unit($userid, $unit);
             $map = (string)($unit['mappingstatus'] ?? 'unmapped');
             $gradestatus = 'unavailable';
             $completionstatus = 'unavailable';
@@ -317,7 +287,16 @@ class progression_eligibility_helper {
                     $ccomplete = $cinfo->is_course_complete($userid);
                     if ($ccomplete) {
                         $completionstatus = 'completed';
-                        $summary['completed']++;
+                        $gradeitem = \grade_item::fetch(['courseid' => $courseid, 'itemtype' => 'course']);
+                        $passmark = $gradeitem ? (float)$gradeitem->gradepass : 0;
+                        if ($passmark > 0 && $gradestatus !== 'available') {
+                            $summary['pending']++;
+                        } else if ($passmark > 0 && (float)$graderaw < $passmark) {
+                            $gradestatus = 'failed';
+                            $summary['failed']++;
+                        } else {
+                            $summary['completed']++;
+                        }
                     } else {
                         $completionstatus = 'incomplete';
                         if ($gradestatus !== 'pending' && $gradestatus !== 'unavailable') {
@@ -330,9 +309,11 @@ class progression_eligibility_helper {
                     }
                 } else {
                     $completionstatus = 'not_enabled';
+                    $summary['missing']++;
                 }
             } catch (\Throwable $e) {
                 $completionstatus = 'unavailable';
+                $summary['missing']++;
             }
 
             $items[] = [
