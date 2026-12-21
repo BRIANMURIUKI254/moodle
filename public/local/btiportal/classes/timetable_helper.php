@@ -886,9 +886,8 @@ class timetable_helper {
 
         if ($shortcourse && $earlyintake && $startdate > 0 && $enddate > 0) {
             $firstday = usergetmidnight((int)$earlyintake['startdate']);
-            $lastday = usergetmidnight((int)$earlyintake['enddate']);
-            if (usergetmidnight($startdate) < $firstday || usergetmidnight($enddate) > $lastday) {
-                $errors[] = ['field' => 'startdate', 'message' => 'Sessions must fall within the intake dates'];
+            if (usergetmidnight($startdate) < $firstday) {
+                $errors[] = ['field' => 'startdate', 'message' => 'Sessions cannot start before the intake begins'];
             }
         } else if ($offering && (int)$offering->semesterid > 0 && $startdate > 0 && $enddate > 0) {
             $period = $DB->get_record('local_btiportal_intake_period', [
@@ -898,10 +897,9 @@ class timetable_helper {
                 $period = $DB->get_record('local_btiportal_semester', ['id' => (int)$offering->semesterid],
                     'startdate,enddate', IGNORE_MISSING);
             }
-            if ($period && (int)$period->startdate > 0 && (int)$period->enddate > 0
-                    && (usergetmidnight($startdate) < usergetmidnight((int)$period->startdate)
-                        || usergetmidnight($enddate) > usergetmidnight((int)$period->enddate))) {
-                $errors[] = ['field' => 'startdate', 'message' => 'Sessions must fall within the intake semester dates'];
+            if ($period && (int)$period->startdate > 0
+                    && usergetmidnight($startdate) < usergetmidnight((int)$period->startdate)) {
+                $errors[] = ['field' => 'startdate', 'message' => 'Sessions cannot start before the intake semester begins'];
             }
         }
 

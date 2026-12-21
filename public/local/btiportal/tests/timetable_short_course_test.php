@@ -65,6 +65,9 @@ final class timetable_short_course_test extends \advanced_testcase {
         $this->assertContains('lecturerid', array_column($result['errors'], 'field'));
         $input['sessiondate'] = strtotime('2020-03-01 12:00:00');
         $result = $parse->invoke(null, $input);
+        $this->assertSame([], $result['errors'], 'Teaching sessions may continue beyond the intake end date.');
+        $input['sessiondate'] = strtotime('2019-12-31 12:00:00');
+        $result = $parse->invoke(null, $input);
         $this->assertContains('startdate', array_column($result['errors'], 'field'));
 
         $input['sessiondate'] = $start;
