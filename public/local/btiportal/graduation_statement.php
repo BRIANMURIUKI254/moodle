@@ -4,6 +4,15 @@ require_login();
 if (isguestuser()) {
     throw new moodle_exception('noguest');
 }
+$deliveries = $DB->get_records('local_btiportal_grad_delivery', ['userid' => $USER->id], 'id DESC', '*', 0, 1);
+$delivery = $deliveries ? reset($deliveries) : null;
+if (optional_param('award', 0, PARAM_BOOL)) {
+    if (!$delivery || !($file = \local_btiportal\graduation_delivery_helper::award_file((int)$delivery->id))) {
+        throw new moodle_exception('filenotfound', 'error');
+    }
+    send_stored_file($file, 0, 0, true);
+    exit;
+}
 $profile = \local_btiportal\student_profile_helper::get_by_userid((int)$USER->id);
 $history = \local_btiportal\student_academic_history_helper::list_for_user((int)$USER->id, 'graduation');
 if (!$profile || $profile['academicstatus'] !== 'completed' || !$history) {

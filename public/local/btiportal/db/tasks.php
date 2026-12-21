@@ -3,6 +3,15 @@ defined('MOODLE_INTERNAL') || die();
 
 $tasks = [
     [
+        'classname' => 'local_btiportal\task\deliver_graduation_awards',
+        'blocking' => 0,
+        'minute' => '*/10',
+        'hour' => '*',
+        'day' => '*',
+        'month' => '*',
+        'dayofweek' => '*',
+    ],
+    [
         'classname' => 'local_btiportal\task\inactive_student_alerts',
         'blocking' => 0,
         'minute' => '15',

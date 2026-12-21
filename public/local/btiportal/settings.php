@@ -117,6 +117,12 @@ if ($hassiteconfig && isset($ADMIN)) {
         'local/btiportal:manageacademic'
     ));
     $ADMIN->add('localplugins', new admin_externalpage(
+        'local_btiportal_cohort_graduation',
+        'Cohort graduation and delivery',
+        new moodle_url('/local/btiportal/cohort_graduation.php'),
+        'local/btiportal:manageacademic'
+    ));
+    $ADMIN->add('localplugins', new admin_externalpage(
         'local_btiportal_programmeaccreditation',
         get_string('programme_accreditation_admin', 'local_btiportal'),
         new moodle_url('/local/btiportal/programme_accreditation.php'),

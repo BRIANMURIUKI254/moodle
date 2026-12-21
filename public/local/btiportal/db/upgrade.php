@@ -3988,5 +3988,54 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026122003, 'local', 'btiportal');
     }
 
+    if ($oldversion < 2026122100) {
+        $dbman = $DB->get_manager();
+        $event = new xmldb_table('local_btiportal_lecture_event');
+        $event->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE);
+        $event->add_field('timetableid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL);
+        $event->add_field('occurrencedate', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL);
+        $event->add_field('eventid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL);
+        $event->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $event->add_index('lecture_event_uq', XMLDB_INDEX_UNIQUE, ['timetableid', 'occurrencedate']);
+        if (!$dbman->table_exists($event)) {
+            $dbman->create_table($event);
+        }
+        $attendance = new xmldb_table('local_btiportal_lecture_attendance');
+        $attendance->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE);
+        $attendance->add_field('timetableid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL);
+        $attendance->add_field('occurrencedate', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL);
+        $attendance->add_field('userid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL);
+        $attendance->add_field('status', XMLDB_TYPE_CHAR, '16', null, XMLDB_NOTNULL);
+        $attendance->add_field('markedby', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $attendance->add_field('timemodified', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $attendance->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $attendance->add_index('lecture_attend_uq', XMLDB_INDEX_UNIQUE, ['timetableid', 'occurrencedate', 'userid']);
+        if (!$dbman->table_exists($attendance)) {
+            $dbman->create_table($attendance);
+        }
+        upgrade_plugin_savepoint(true, 2026122100, 'local', 'btiportal');
+    }
+
+    if ($oldversion < 2026122101) {
+        $dbman = $DB->get_manager();
+        $table = new xmldb_table('local_btiportal_grad_delivery');
+        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE);
+        foreach (['historyid', 'userid', 'intakeid'] as $field) {
+            $table->add_field($field, XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL);
+        }
+        $table->add_field('status', XMLDB_TYPE_CHAR, '16', null, XMLDB_NOTNULL, null, 'pending');
+        foreach (['attempts', 'lastattempt', 'sentat'] as $field) {
+            $table->add_field($field, XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        }
+        $table->add_field('lasterror', XMLDB_TYPE_TEXT, null, null, null);
+        $table->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $table->add_index('grad_history_uq', XMLDB_INDEX_UNIQUE, ['historyid']);
+        $table->add_index('grad_intake_ix', XMLDB_INDEX_NOTUNIQUE, ['intakeid', 'status']);
+        if (!$dbman->table_exists($table)) {
+            $dbman->create_table($table);
+        }
+        upgrade_plugin_savepoint(true, 2026122101, 'local', 'btiportal');
+    }
     return true;
 }

@@ -26,6 +26,20 @@ have other work in that course. Review course enrolments separately when a lectu
 leaves an intake. A short-course lecturer without another published session no
 longer appears in the portal's intake teaching list.
 
+Published sessions synchronize dated Moodle course calendar events. Changes and
+cancellations queue Moodle notifications for the lecturer and enrolled students
+in the intake. Moodle cron must run for queued notifications to be delivered.
+
+Lecturers can open **My intake timetable → Mark** for a session that has started.
+Academic administrators can also open **Attendance** from Intake timetable.
+Students can view recorded marks under **My lecture attendance**. Attendance
+stays attached to the original intake and date when a session is cancelled.
+
+After upgrading the plugin, preview existing calendar entries with
+`php local/btiportal/cli/sync_lecture_calendar.php` from Moodle's public
+directory. Run the same command with `--apply` to synchronize them. This
+backfill does not send notifications.
+
 Before rollout, test both delivery models using a test lecturer and student.
 Check publication, overlap detection, the student's intake isolation, lecturer
 course access, and cancellation in a Moodle test environment.

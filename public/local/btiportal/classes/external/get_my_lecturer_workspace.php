@@ -96,8 +96,9 @@ class get_my_lecturer_workspace extends external_api {
         $mysessions = timetable_helper::list_for_lecturer($userid, [
             'datestart' => (int)$weekstart,
             'dateend' => (int)$weekend,
-            'status' => 'scheduled',
+            'status' => 'published',
         ]);
+        $mysessions = \local_btiportal\timetable_occurrence_helper::expand($mysessions, $weekstart, $weekend);
         $todaysessions = [];
         $todaystart = strtotime('today', $now);
         $todayend = strtotime('tomorrow', $now) - 1;

@@ -144,14 +144,13 @@ class timetable_helper {
         $data['overridereason'] = ($warnings && $allowwarningoverride)
             ? substr((string)($input['overridereason'] ?? ''), 0, 255) : '';
 
-        $saved = self::save_with_lecturer($data, $actorid, static function() use ($DB, $data) {
+        $saved = self::save_with_lecturer($data, $actorid, null, static function() use ($DB, $data) {
             return (int)$DB->insert_record('local_btiportal_timetable', (object)$data);
         });
         if (!$saved['ok']) {
             return $saved;
         }
         $id = $saved['id'];
-        self::attach_zoom_for_session($id);
         $record = self::get($id);
 
         if ($warnings && $allowwarningoverride) {
@@ -217,6 +216,10 @@ class timetable_helper {
         }
 
         $before = self::format($row);
+        $attendanceissue = lecture_attendance_helper::validate_schedule_change($before, $data);
+        if ($attendanceissue !== null) {
+            return ['ok' => false, 'errors' => [['field' => 'startdate', 'message' => $attendanceissue]]];
+        }
         foreach ($data as $k => $v) {
             $row->$k = $v;
         }
@@ -235,14 +238,13 @@ class timetable_helper {
                 'sourcemodule' => 'timetable',
             ], $actorid);
         }
-        $saved = self::save_with_lecturer($data, $actorid, static function() use ($DB, $row) {
+        $saved = self::save_with_lecturer($data, $actorid, $before, static function() use ($DB, $row) {
             $DB->update_record('local_btiportal_timetable', $row);
             return (int)$row->id;
         });
         if (!$saved['ok']) {
             return $saved;
         }
-        self::attach_zoom_for_session($id);
         $record = self::get($id);
 
         audit_helper::log([
@@ -259,17 +261,15 @@ class timetable_helper {
     }
 
     /** Publish the session and connect its lecturer to the intake offering together. */
-    private static function save_with_lecturer(array $data, int $actorid, callable $save): array {
+    private static function save_with_lecturer(array $data, int $actorid, ?array $before, callable $save): array {
         global $DB;
-        if (($data['status'] ?? '') !== 'published') {
-            return ['ok' => true, 'id' => $save()];
-        }
-        if ((int)$data['lecturerid'] <= 0) {
+        $published = ($data['status'] ?? '') === 'published';
+        if ($published && (int)$data['lecturerid'] <= 0) {
             return ['ok' => false, 'errors' => [['field' => 'lecturerid', 'message' => 'Select a lecturer before publishing']]];
         }
         $transaction = $DB->start_delegated_transaction();
         try {
-            if ((int)$data['offeringid'] > 0 && !$DB->record_exists('local_btiportal_course_unit_teacher', [
+            if ($published && (int)$data['offeringid'] > 0 && !$DB->record_exists('local_btiportal_course_unit_teacher', [
                 'offeringid' => (int)$data['offeringid'], 'userid' => (int)$data['lecturerid'], 'status' => 'active',
             ])) {
                 $assigned = course_unit_teacher_helper::assign([
@@ -281,12 +281,18 @@ class timetable_helper {
                 }
             }
             $id = $save();
-            $result = lecturer_teaching_helper::assign_moodle_course(
-                (int)$data['lecturerid'], (int)$data['moodlecourseid'], 'editingteacher'
-            );
-            if (empty($result['ok'])) {
-                throw new \RuntimeException($result['errors'][0]['message'] ?? 'Could not connect lecturer');
+            if ($published) {
+                $result = lecturer_teaching_helper::assign_moodle_course(
+                    (int)$data['lecturerid'], (int)$data['moodlecourseid'], 'editingteacher'
+                );
+                if (empty($result['ok'])) {
+                    throw new \RuntimeException($result['errors'][0]['message'] ?? 'Could not connect lecturer');
+                }
+                self::attach_zoom_for_session($id);
             }
+            $entry = self::get($id);
+            timetable_occurrence_helper::sync_calendar($entry);
+            timetable_notification_helper::queue($before, $entry);
             $transaction->allow_commit();
             return ['ok' => true, 'id' => $id];
         } catch (\Throwable $e) {
@@ -295,7 +301,7 @@ class timetable_helper {
             } catch (\Throwable $ignored) {
                 // Moodle rethrows the original exception on rollback.
             }
-            return ['ok' => false, 'errors' => [['field' => 'lecturerid', 'message' => $e->getMessage()]]];
+            return ['ok' => false, 'errors' => [['field' => 'timetable', 'message' => $e->getMessage()]]];
         }
     }
 
@@ -318,7 +324,16 @@ class timetable_helper {
         $row->status = 'cancelled';
         $row->timemodified = time();
         $row->usermodified = $actorid;
-        $DB->update_record('local_btiportal_timetable', $row);
+        $transaction = $DB->start_delegated_transaction();
+        try {
+            $DB->update_record('local_btiportal_timetable', $row);
+            $cancelled = self::format($row);
+            timetable_occurrence_helper::sync_calendar($cancelled);
+            timetable_notification_helper::queue($before, $cancelled);
+            $transaction->allow_commit();
+        } catch (\Throwable $e) {
+            $transaction->rollback($e);
+        }
         self::deactivate_zoom_if_unused($row);
         $record = self::format($row);
         audit_helper::log([

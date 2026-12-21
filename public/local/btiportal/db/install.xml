@@ -99,5 +99,47 @@
         <INDEX NAME="short_run_course_ix" UNIQUE="false" FIELDS="courseid" />
       </INDEXES>
     </TABLE>
+    <TABLE NAME="local_btiportal_lecture_event" COMMENT="Calendar event for a dated timetable occurrence">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true" />
+        <FIELD NAME="timetableid" TYPE="int" LENGTH="10" NOTNULL="true" />
+        <FIELD NAME="occurrencedate" TYPE="int" LENGTH="10" NOTNULL="true" />
+        <FIELD NAME="eventid" TYPE="int" LENGTH="10" NOTNULL="true" />
+      </FIELDS>
+      <KEYS><KEY NAME="primary" TYPE="primary" FIELDS="id" /></KEYS>
+      <INDEXES><INDEX NAME="lecture_event_uq" UNIQUE="true" FIELDS="timetableid,occurrencedate" /></INDEXES>
+    </TABLE>
+    <TABLE NAME="local_btiportal_lecture_attendance" COMMENT="Attendance for a dated timetable occurrence">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true" />
+        <FIELD NAME="timetableid" TYPE="int" LENGTH="10" NOTNULL="true" />
+        <FIELD NAME="occurrencedate" TYPE="int" LENGTH="10" NOTNULL="true" />
+        <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true" />
+        <FIELD NAME="status" TYPE="char" LENGTH="16" NOTNULL="true" />
+        <FIELD NAME="markedby" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+        <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+      </FIELDS>
+      <KEYS><KEY NAME="primary" TYPE="primary" FIELDS="id" /></KEYS>
+      <INDEXES><INDEX NAME="lecture_attend_uq" UNIQUE="true" FIELDS="timetableid,occurrencedate,userid" /></INDEXES>
+    </TABLE>
+    <TABLE NAME="local_btiportal_grad_delivery" COMMENT="Approved graduation award and email delivery queue">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true" />
+        <FIELD NAME="historyid" TYPE="int" LENGTH="10" NOTNULL="true" />
+        <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true" />
+        <FIELD NAME="intakeid" TYPE="int" LENGTH="10" NOTNULL="true" />
+        <FIELD NAME="status" TYPE="char" LENGTH="16" NOTNULL="true" DEFAULT="pending" />
+        <FIELD NAME="attempts" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+        <FIELD NAME="lastattempt" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+        <FIELD NAME="sentat" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+        <FIELD NAME="lasterror" TYPE="text" NOTNULL="false" />
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+      </FIELDS>
+      <KEYS><KEY NAME="primary" TYPE="primary" FIELDS="id" /></KEYS>
+      <INDEXES>
+        <INDEX NAME="grad_history_uq" UNIQUE="true" FIELDS="historyid" />
+        <INDEX NAME="grad_intake_ix" UNIQUE="false" FIELDS="intakeid,status" />
+      </INDEXES>
+    </TABLE>
   </TABLES>
 </XMLDB>

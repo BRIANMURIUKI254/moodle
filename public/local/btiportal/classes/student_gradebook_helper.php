@@ -29,6 +29,13 @@ class student_gradebook_helper {
         foreach ($courses as $course) {
             $courseid = (int)$course->id;
             $offering = intake_offering_helper::get_for_course($courseid);
+            $shortintake = short_course_run_helper::intake_for_course($courseid);
+            if ($shortintake) {
+                $profile = student_profile_helper::get_by_userid($userid);
+                if ((int)($profile['programmecohortid'] ?? 0) !== (int)$shortintake['id']) {
+                    continue;
+                }
+            }
             if ($offering) {
                 $profile = student_profile_helper::get_by_userid($userid);
                 if ((int)($profile['programmecohortid'] ?? 0) !== (int)$offering->programmecohortid) {
@@ -103,7 +110,8 @@ class student_gradebook_helper {
                     (int)$cm->section,
                     $unitmappings,
                     $assessmentmetadata,
-                    $assignmentmetadata
+                    $assignmentmetadata,
+                    $shortintake !== null
                 );
                 if ($assessment === null) {
                     continue;
@@ -296,9 +304,18 @@ class student_gradebook_helper {
         int $sectionid,
         array $unitmappings,
         array $assessmentmetadata,
-        array $assignmentmetadata
+        array $assignmentmetadata,
+        bool $shortcourse = false
     ): ?array {
         global $DB;
+
+        if ($shortcourse && (($itemmodule === 'quiz' && !isset($assessmentmetadata[$cmid]))
+                || ($itemmodule === 'assign' && !isset($assignmentmetadata[$iteminstance])))) {
+            $section = $DB->get_record('course_sections', ['id' => $sectionid, 'course' => $courseid], '*', IGNORE_MISSING);
+            $name = $section ? trim((string)$section->name) : '';
+            return ['unitid' => $sectionid, 'unitname' => $name, 'type' => $itemmodule === 'quiz' ? 'quiz' : 'assignment',
+                'isfinalexam' => false];
+        }
 
         if ($itemmodule === 'quiz') {
             $metadata = $assessmentmetadata[$cmid] ?? null;

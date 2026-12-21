@@ -168,9 +168,14 @@ echo $OUTPUT->heading('Scheduled sessions', 3);
 $table = new html_table();
 $table->head = ['Intake', 'Date', 'Lecturer', 'Status', 'Edit'];
 foreach (timetable_helper::list((int)$USER->id) as $row) {
+    $actions = html_writer::link(new moodle_url($url, ['id' => $row['id']]), 'Edit');
+    if ($row['status'] === 'published') {
+        $actions .= ' · ' . html_writer::link(
+            new moodle_url('/local/btiportal/lecture_attendance.php', ['id' => $row['id']]), 'Attendance'
+        );
+    }
     $table->data[] = [s($intakes[$row['programmecohortid']] ?? ''), userdate($row['sessiondate']),
-        s($row['lecturername']), s($row['status']),
-        html_writer::link(new moodle_url($url, ['id' => $row['id']]), 'Edit')];
+        s($row['lecturername']), s($row['status']), $actions];
 }
 echo html_writer::table($table);
 echo $OUTPUT->footer();

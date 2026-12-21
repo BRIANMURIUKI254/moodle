@@ -13,6 +13,11 @@ function local_btiportal_extend_navigation(global_navigation $navigation): void 
         $navigation->add('My intake timetable', new moodle_url('/local/btiportal/my_intake_timetable.php'),
             navigation_node::TYPE_CUSTOM, null, 'btiportal_my_timetable');
     }
+    if (isloggedin() && !isguestuser()
+            && \local_btiportal\student_profile_helper::get_by_userid((int)$USER->id)) {
+        $navigation->add('My lecture attendance', new moodle_url('/local/btiportal/my_lecture_attendance.php'),
+            navigation_node::TYPE_CUSTOM, null, 'btiportal_my_attendance');
+    }
 }
 /**
  * Plugin file callback — serve uploaded recordings, event images, resources, and certificates.

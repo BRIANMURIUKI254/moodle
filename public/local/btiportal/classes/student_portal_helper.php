@@ -266,41 +266,24 @@ class student_portal_helper {
         $dayend = strtotime('tomorrow', $now) - 1 + DAYSECS;
         $weekstart = strtotime('monday this week', $now) - DAYSECS;
         $weekend = strtotime('sunday this week 23:59:59', $now) + DAYSECS;
-        $todaykey = userdate($now, '%Y-%m-%d');
 
         $candidatetoday = timetable_helper::list_for_student($userid, [
             'datestart' => (int)$daystart,
             'dateend' => (int)$dayend,
             'academicyearid' => $yearid,
         ]);
-        $todaysessions = array_values(array_filter(
-            $candidatetoday,
-            static function ($s) use ($todaykey) {
-                $status = strtolower((string)($s['status'] ?? ''));
-                if (in_array($status, ['cancelled', 'archived', 'draft'], true)) {
-                    return false;
-                }
-                return userdate((int)($s['sessiondate'] ?? 0), '%Y-%m-%d') === $todaykey;
-            }
-        ));
+        $todaysessions = timetable_occurrence_helper::expand(
+            $candidatetoday, strtotime('today', $now), strtotime('tomorrow', $now) - 1
+        );
 
         $weeksessions = timetable_helper::list_for_student($userid, [
             'datestart' => (int)$weekstart,
             'dateend' => (int)$weekend,
             'academicyearid' => $yearid,
         ]);
-        $weeksessions = array_values(array_filter(
-            $weeksessions,
-            static function ($s) use ($weekstart, $weekend) {
-                $status = strtolower((string)($s['status'] ?? ''));
-                if (in_array($status, ['cancelled', 'archived', 'draft'], true)) {
-                    return false;
-                }
-                // Keep sessions whose local calendar day falls in this week.
-                $day = strtotime(userdate((int)($s['sessiondate'] ?? 0), '%Y-%m-%d'));
-                return $day >= strtotime('monday this week') && $day <= strtotime('sunday this week 23:59:59');
-            }
-        ));
+        $weeksessions = timetable_occurrence_helper::expand(
+            $weeksessions, strtotime('monday this week', $now), strtotime('sunday this week 23:59:59', $now)
+        );
 
         $years = academic_calendar_helper::list_years('active');
         $semesters = $yearid > 0

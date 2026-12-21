@@ -39,7 +39,7 @@ if (!$entries) {
 } else {
     uasort($entries, static fn($a, $b) => [$a['startdate'], $a['starttime']] <=> [$b['startdate'], $b['starttime']]);
     $table = new html_table();
-    $table->head = ['Intake', 'Course', 'Dates', 'Time', 'Lecturer', 'Location'];
+    $table->head = ['Intake', 'Course', 'Dates', 'Time', 'Lecturer', 'Location', 'Attendance'];
     foreach ($entries as $entry) {
         $intake = programme_cohort_helper::get((int)$entry['programmecohortid']);
         $course = $DB->get_record('course', ['id' => $entry['moodlecourseid']], 'fullname', IGNORE_MISSING);
@@ -57,6 +57,9 @@ if (!$entries) {
             s(userdate($entry['starttime'], get_string('strftimetime', 'langconfig')) . ' – '
                 . userdate($entry['endtime'], get_string('strftimetime', 'langconfig'))),
             s($entry['lecturername']), $location,
+            (int)$entry['lecturerid'] === $userid
+                ? html_writer::link(new moodle_url('/local/btiportal/lecture_attendance.php', ['id' => $entry['id']]), 'Mark')
+                : '',
         ];
     }
     echo html_writer::table($table);

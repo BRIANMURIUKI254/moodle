@@ -1,4 +1,9 @@
 <?php
+$string['messageprovider:timetablechange'] = 'Intake timetable changes';
+$string['timetable_notification_subject'] = 'Intake timetable update';
+$string['timetable_notification_published'] = '{$a->course} for {$a->intake} has a lecture on {$a->date}. Open My intake timetable for details.';
+$string['timetable_notification_updated'] = '{$a->course} for {$a->intake} has a lecture update for {$a->date}. Open My intake timetable for details.';
+$string['timetable_notification_cancelled'] = '{$a->course} for {$a->intake} has a cancelled lecture on {$a->date}.';
 defined('MOODLE_INTERNAL') || die();
 
 $string['pluginname'] = 'BTI Portal helpers';
@@ -227,3 +232,4 @@ $string['admissions_edit_intake_hint'] = 'Edit an existing intake:';
 $string['programme_accreditation_admin'] = 'Programme accreditation';
 $string['programme_accreditation_label'] = 'Accreditation body or details';
 $string['programme_accreditation_saved'] = 'Programme accreditation saved.';
+$string['task_deliver_graduation_awards'] = 'Deliver graduation certificates and emails';

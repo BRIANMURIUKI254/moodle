@@ -42,6 +42,11 @@ if (!$profile) {
     if ($profile['academicstatus'] === 'completed'
             && \local_btiportal\student_academic_history_helper::list_for_user((int)$USER->id, 'graduation')) {
         echo html_writer::link(new moodle_url('/local/btiportal/graduation_statement.php'), 'Download graduation statement');
+        if ($DB->get_record('local_btiportal_grad_delivery', ['userid' => $USER->id], 'id', IGNORE_MULTIPLE)) {
+            echo html_writer::empty_tag('br');
+            echo html_writer::link(new moodle_url('/local/btiportal/graduation_statement.php', ['award' => 1]),
+                'Download programme certificate');
+        }
     }
 }
 echo $OUTPUT->footer();
