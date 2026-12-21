@@ -72,9 +72,12 @@ final class timetable_short_course_test extends \advanced_testcase {
 
         $input['sessiondate'] = $start;
         $input['status'] = 'published';
+        // A restored intake course may not include its manual enrolment instance.
+        $DB->delete_records('enrol', ['courseid' => $course->id, 'enrol' => 'manual']);
         $this->setAdminUser();
         $saved = timetable_helper::create($input, (int)get_admin()->id);
         $this->assertTrue($saved['ok'], json_encode($saved['errors'] ?? []));
+        $this->assertTrue($DB->record_exists('enrol', ['courseid' => $course->id, 'enrol' => 'manual']));
         $this->assertTrue(lecturer_teaching_helper::user_teaches_short_course($lecturer->id, $course->id));
         $sessions = timetable_helper::list_for_lecturer($lecturer->id, ['status' => 'published']);
         $this->assertSame((int)$saved['record']['id'], (int)$sessions[0]['id']);

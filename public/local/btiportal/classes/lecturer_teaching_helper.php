@@ -784,14 +784,24 @@ class lecturer_teaching_helper {
             return ['ok' => false, 'errors' => [['field' => 'role', 'message' => 'Moodle teaching role not configured']]];
         }
 
-        $instance = $DB->get_record('enrol', ['courseid' => $courseid, 'enrol' => 'manual'], '*', IGNORE_MULTIPLE);
-        if (!$instance) {
-            return ['ok' => false, 'errors' => [['field' => 'courseid', 'message' => 'No manual enrolment instance on this Moodle course']]];
-        }
-
         $plugin = enrol_get_plugin('manual');
         if (!$plugin) {
             return ['ok' => false, 'errors' => [['field' => '', 'message' => 'Manual enrolment plugin unavailable']]];
+        }
+
+        $instance = $DB->get_record('enrol', ['courseid' => $courseid, 'enrol' => 'manual'], '*', IGNORE_MULTIPLE);
+        if (!$instance) {
+            // Courses restored from a master may not include an enrolment instance.
+            // Add Moodle's configured default manual instance before enrolling staff.
+            $course = $DB->get_record('course', ['id' => $courseid], '*', IGNORE_MISSING);
+            $instanceid = $course ? $plugin->add_default_instance($course) : null;
+            if (!$instanceid) {
+                return ['ok' => false, 'errors' => [[
+                    'field' => 'courseid',
+                    'message' => 'Could not create a manual enrolment instance on this Moodle course',
+                ]]];
+            }
+            $instance = $DB->get_record('enrol', ['id' => $instanceid], '*', MUST_EXIST);
         }
 
         $plugin->enrol_user($instance, $userid, (int)$role->id, time(), 0, ENROL_USER_ACTIVE);
