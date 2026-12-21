@@ -350,11 +350,12 @@ class lecturer_teaching_helper {
                 continue;
             }
             $offering = intake_offering_helper::get_for_course($cid);
-            if (!$offering || !$DB->record_exists('local_btiportal_course_unit_teacher', [
+            $unitassigned = $offering && $DB->record_exists('local_btiportal_course_unit_teacher', [
                 'offeringid' => (int)$offering->id,
                 'userid' => $userid,
                 'status' => 'active',
-            ])) {
+            ]);
+            if (!$unitassigned && !self::user_teaches_short_course($userid, $cid)) {
                 continue;
             }
 
@@ -630,9 +631,33 @@ class lecturer_teaching_helper {
             return false;
         }
         $offering = intake_offering_helper::get_for_course($courseid);
-        return $offering && $DB->record_exists('local_btiportal_course_unit_teacher', [
+        return self::user_teaches_short_course($userid, $courseid)
+            || ($offering && $DB->record_exists('local_btiportal_course_unit_teacher', [
             'offeringid' => (int)$offering->id, 'userid' => $userid, 'status' => 'active',
-        ]);
+        ]));
+    }
+
+    /** Published sessions associate a lecturer with one specific short-course intake run. */
+    public static function user_teaches_short_course(int $userid, int $courseid): bool {
+        global $DB;
+        if ($userid <= 0 || $courseid <= 1 || !short_course_run_helper::table_exists()) {
+            return false;
+        }
+        $rows = $DB->get_records_sql(
+            "SELECT DISTINCT t.programmeid
+               FROM {local_btiportal_timetable} t
+               JOIN {local_btiportal_short_course_run} r
+                 ON r.programmecohortid = t.programmecohortid AND r.courseid = t.moodlecourseid
+              WHERE t.lecturerid = :userid AND t.moodlecourseid = :courseid
+                AND t.status = 'published' AND t.courseunitid = 0",
+            ['userid' => $userid, 'courseid' => $courseid]
+        );
+        foreach ($rows as $row) {
+            if (short_course_run_helper::is_short_programme((int)$row->programmeid)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -742,11 +767,12 @@ class lecturer_teaching_helper {
             return ['ok' => false, 'errors' => [['field' => 'courseid', 'message' => 'Moodle course not found']]];
         }
         $offering = intake_offering_helper::get_for_course($courseid);
-        if (!$offering || !$DB->record_exists('local_btiportal_course_unit_teacher', [
+        $unitassigned = $offering && $DB->record_exists('local_btiportal_course_unit_teacher', [
             'offeringid' => (int)$offering->id,
             'userid' => $userid,
             'status' => 'active',
-        ])) {
+        ]);
+        if (!$unitassigned && !self::user_teaches_short_course($userid, $courseid)) {
             return ['ok' => false, 'errors' => [[
                 'field' => 'courseid',
                 'message' => 'Create an active teacher assignment on this intake offering before enrolling the lecturer',

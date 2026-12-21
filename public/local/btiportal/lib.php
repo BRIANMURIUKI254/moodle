@@ -7,6 +7,12 @@ function local_btiportal_extend_navigation(global_navigation $navigation): void 
         $navigation->add('My academic journey', new moodle_url('/local/btiportal/my_academic_journey.php'),
             navigation_node::TYPE_CUSTOM, null, 'btiportal_my_journey');
     }
+    if (isloggedin() && !isguestuser()
+            && (\local_btiportal\student_profile_helper::get_by_userid((int)$USER->id)
+                || \local_btiportal\lecturer_department_helper::list((int)$USER->id, null, 'active'))) {
+        $navigation->add('My intake timetable', new moodle_url('/local/btiportal/my_intake_timetable.php'),
+            navigation_node::TYPE_CUSTOM, null, 'btiportal_my_timetable');
+    }
 }
 /**
  * Plugin file callback — serve uploaded recordings, event images, resources, and certificates.

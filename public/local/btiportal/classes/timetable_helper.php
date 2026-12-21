@@ -89,19 +89,14 @@ class timetable_helper {
         if (!$hasstart && !$hasend) {
             return;
         }
-        $parts = ["(TRIM(COALESCE(recurrence, '')) <> '')"];
-        if ($hasstart && $hasend) {
-            $parts[] = "(TRIM(COALESCE(recurrence, '')) = '' AND sessiondate BETWEEN :datestart AND :dateend)";
+        if ($hasstart) {
+            $where .= ' AND (CASE WHEN enddate > 0 THEN enddate ELSE sessiondate END) >= :datestart';
             $params['datestart'] = (int)$filters['datestart'];
-            $params['dateend'] = (int)$filters['dateend'];
-        } else if ($hasstart) {
-            $parts[] = "(TRIM(COALESCE(recurrence, '')) = '' AND sessiondate >= :datestart)";
-            $params['datestart'] = (int)$filters['datestart'];
-        } else {
-            $parts[] = "(TRIM(COALESCE(recurrence, '')) = '' AND sessiondate <= :dateend)";
+        }
+        if ($hasend) {
+            $where .= ' AND (CASE WHEN startdate > 0 THEN startdate ELSE sessiondate END) <= :dateend';
             $params['dateend'] = (int)$filters['dateend'];
         }
-        $where .= ' AND (' . implode(' OR ', $parts) . ')';
     }
 
     /**
@@ -149,7 +144,13 @@ class timetable_helper {
         $data['overridereason'] = ($warnings && $allowwarningoverride)
             ? substr((string)($input['overridereason'] ?? ''), 0, 255) : '';
 
-        $id = $DB->insert_record('local_btiportal_timetable', (object)$data);
+        $saved = self::save_with_lecturer($data, $actorid, static function() use ($DB, $data) {
+            return (int)$DB->insert_record('local_btiportal_timetable', (object)$data);
+        });
+        if (!$saved['ok']) {
+            return $saved;
+        }
+        $id = $saved['id'];
         self::attach_zoom_for_session($id);
         $record = self::get($id);
 
@@ -234,7 +235,13 @@ class timetable_helper {
                 'sourcemodule' => 'timetable',
             ], $actorid);
         }
-        $DB->update_record('local_btiportal_timetable', $row);
+        $saved = self::save_with_lecturer($data, $actorid, static function() use ($DB, $row) {
+            $DB->update_record('local_btiportal_timetable', $row);
+            return (int)$row->id;
+        });
+        if (!$saved['ok']) {
+            return $saved;
+        }
         self::attach_zoom_for_session($id);
         $record = self::get($id);
 
@@ -249,6 +256,47 @@ class timetable_helper {
         ], $actorid);
 
         return ['ok' => true, 'record' => $record, 'conflicts' => $conflicts];
+    }
+
+    /** Publish the session and connect its lecturer to the intake offering together. */
+    private static function save_with_lecturer(array $data, int $actorid, callable $save): array {
+        global $DB;
+        if (($data['status'] ?? '') !== 'published') {
+            return ['ok' => true, 'id' => $save()];
+        }
+        if ((int)$data['lecturerid'] <= 0) {
+            return ['ok' => false, 'errors' => [['field' => 'lecturerid', 'message' => 'Select a lecturer before publishing']]];
+        }
+        $transaction = $DB->start_delegated_transaction();
+        try {
+            if ((int)$data['offeringid'] > 0 && !$DB->record_exists('local_btiportal_course_unit_teacher', [
+                'offeringid' => (int)$data['offeringid'], 'userid' => (int)$data['lecturerid'], 'status' => 'active',
+            ])) {
+                $assigned = course_unit_teacher_helper::assign([
+                    'courseunitid' => (int)$data['courseunitid'], 'offeringid' => (int)$data['offeringid'],
+                    'userid' => (int)$data['lecturerid'], 'teachingrole' => 'co_lecturer', 'status' => 'active',
+                ], $actorid);
+                if (empty($assigned['ok'])) {
+                    throw new \RuntimeException($assigned['errors'][0]['message'] ?? 'Could not assign lecturer');
+                }
+            }
+            $id = $save();
+            $result = lecturer_teaching_helper::assign_moodle_course(
+                (int)$data['lecturerid'], (int)$data['moodlecourseid'], 'editingteacher'
+            );
+            if (empty($result['ok'])) {
+                throw new \RuntimeException($result['errors'][0]['message'] ?? 'Could not connect lecturer');
+            }
+            $transaction->allow_commit();
+            return ['ok' => true, 'id' => $id];
+        } catch (\Throwable $e) {
+            try {
+                $transaction->rollback($e);
+            } catch (\Throwable $ignored) {
+                // Moodle rethrows the original exception on rollback.
+            }
+            return ['ok' => false, 'errors' => [['field' => 'lecturerid', 'message' => $e->getMessage()]]];
+        }
     }
 
     /**
@@ -307,7 +355,8 @@ class timetable_helper {
             return [];
         }
         $params = ['lecturerid' => $lecturerid];
-        $where = "status <> 'archived' AND lecturerid = :lecturerid AND offeringid > 0";
+        $where = "status <> 'archived' AND lecturerid = :lecturerid
+                  AND (offeringid > 0 OR (courseunitid = 0 AND moodlecourseid > 1))";
         foreach (['courseunitid', 'moodlecourseid', 'academicyearid', 'semesterid'] as $key) {
             if (!empty($filters[$key])) {
                 $where .= " AND {$key} = :{$key}";
@@ -329,6 +378,12 @@ class timetable_helper {
             academic_constants::LIST_LIMIT
         );
         $rows = array_filter($rows, static function($row) use ($lecturerid, $DB): bool {
+            if ((int)$row->courseunitid === 0 && (int)$row->offeringid === 0) {
+                return short_course_run_helper::is_short_programme((int)$row->programmeid)
+                    && (int)$row->moodlecourseid === (int)(short_course_run_helper::get_for_intake(
+                        (int)$row->programmecohortid
+                    )['courseid'] ?? 0);
+            }
             return $DB->record_exists('local_btiportal_course_unit_teacher', [
                 'offeringid' => (int)$row->offeringid,
                 'userid' => $lecturerid,
@@ -361,6 +416,8 @@ class timetable_helper {
 
         $moodlecourseids = [];
         $courseunitids = [];
+        $intakeid = student_intake_helper::resolve_programme_cohort_id($studentid);
+        $run = $intakeid > 0 ? short_course_run_helper::get_for_intake($intakeid) : null;
 
         // Live Moodle enrolments.
         $enrolments = enrolment_transition_helper::list_user_enrolments($studentid);
@@ -372,7 +429,7 @@ class timetable_helper {
         }
 
         // Delivery plan expected units / mapped Moodle courses.
-        $planresult = student_delivery_plan_helper::get_plan($studentid);
+        $planresult = $run ? [] : student_delivery_plan_helper::get_plan($studentid);
         if (!empty($planresult['ok']) && !empty($planresult['plan']['items'])) {
             foreach ($planresult['plan']['items'] as $item) {
                 $cuid = (int)($item['courseunitid'] ?? 0);
@@ -406,9 +463,13 @@ class timetable_helper {
         $where .= ' AND (' . implode(' OR ', $parts) . ')';
 
         global $DB;
-        $intakeid = student_intake_helper::resolve_programme_cohort_id($studentid);
         if ($intakeid > 0 && $DB->get_manager()->field_exists('local_btiportal_timetable', 'programmecohortid')) {
-            $where .= ' AND programmecohortid = :studentprogrammecohortid AND offeringid > 0';
+            if ($run && (int)$run['courseid'] > 1) {
+                $where .= ' AND programmecohortid = :studentprogrammecohortid AND moodlecourseid = :shortcourseid';
+                $params['shortcourseid'] = (int)$run['courseid'];
+            } else {
+                $where .= ' AND programmecohortid = :studentprogrammecohortid AND offeringid > 0';
+            }
             $params['studentprogrammecohortid'] = $intakeid;
         } else {
             return [];
@@ -709,8 +770,12 @@ class timetable_helper {
         }
 
         $courseunitid = (int)($input['courseunitid'] ?? 0);
+        $earlyintake = programme_cohort_helper::get((int)($input['programmecohortid'] ?? 0));
+        $shortcourse = $earlyintake && short_course_run_helper::is_short_programme((int)$earlyintake['programmeid']);
         if ($courseunitid <= 0) {
-            $errors[] = ['field' => 'courseunitid', 'message' => 'Course unit is required'];
+            if (!$shortcourse) {
+                $errors[] = ['field' => 'courseunitid', 'message' => 'Course unit is required'];
+            }
         } else {
             global $DB;
             if ($DB->get_manager()->table_exists('local_btiportal_course_unit')
@@ -744,6 +809,27 @@ class timetable_helper {
         }
 
         $offering = false;
+        if ($shortcourse) {
+            $run = short_course_run_helper::get_for_intake($programmecohortid);
+            if (!$run || (int)$run['courseid'] <= 1) {
+                $errors[] = ['field' => 'moodlecourseid', 'message' => 'Create the short-course intake run first'];
+            } else if ($moodlecourseid > 0 && $moodlecourseid !== (int)$run['courseid']) {
+                $errors[] = ['field' => 'moodlecourseid', 'message' => 'Course does not match this short-course intake'];
+            } else {
+                $moodlecourseid = (int)$run['courseid'];
+            }
+            if ($courseunitid > 0) {
+                $errors[] = ['field' => 'courseunitid', 'message' => 'Short-course sessions use the intake course run'];
+            }
+            $lecturerid = (int)($input['lecturerid'] ?? 0);
+            if ($lecturerid <= 0) {
+                $errors[] = ['field' => 'lecturerid', 'message' => 'Select a lecturer for this session'];
+            } else if (!$DB->record_exists('user', ['id' => $lecturerid, 'deleted' => 0, 'suspended' => 0])) {
+                $errors[] = ['field' => 'lecturerid', 'message' => 'Lecturer account is unavailable'];
+            }
+            $input['academicyearid'] = 0;
+            $input['semesterid'] = 0;
+        }
         if ($programmecohortid > 0 && $courseunitid > 0) {
             if ($moodlecourseid <= 1) {
                 $errors[] = ['field' => 'moodlecourseid', 'message' => 'Select the Moodle course created for this intake offering'];
@@ -781,6 +867,27 @@ class timetable_helper {
         } else {
             $startdate = $sessiondate;
             $enddate = $sessiondate;
+        }
+
+        if ($shortcourse && $earlyintake && $startdate > 0 && $enddate > 0) {
+            $firstday = usergetmidnight((int)$earlyintake['startdate']);
+            $lastday = usergetmidnight((int)$earlyintake['enddate']);
+            if (usergetmidnight($startdate) < $firstday || usergetmidnight($enddate) > $lastday) {
+                $errors[] = ['field' => 'startdate', 'message' => 'Sessions must fall within the intake dates'];
+            }
+        } else if ($offering && (int)$offering->semesterid > 0 && $startdate > 0 && $enddate > 0) {
+            $period = $DB->get_record('local_btiportal_intake_period', [
+                'programmecohortid' => $programmecohortid, 'semesterid' => (int)$offering->semesterid,
+            ], 'startdate,enddate', IGNORE_MULTIPLE);
+            if (!$period) {
+                $period = $DB->get_record('local_btiportal_semester', ['id' => (int)$offering->semesterid],
+                    'startdate,enddate', IGNORE_MISSING);
+            }
+            if ($period && (int)$period->startdate > 0 && (int)$period->enddate > 0
+                    && (usergetmidnight($startdate) < usergetmidnight((int)$period->startdate)
+                        || usergetmidnight($enddate) > usergetmidnight((int)$period->enddate))) {
+                $errors[] = ['field' => 'startdate', 'message' => 'Sessions must fall within the intake semester dates'];
+            }
         }
 
         if ($errors) {
@@ -944,7 +1051,7 @@ class timetable_helper {
         }
 
         $existinglink = trim((string)($row->meetinglink ?? ''));
-        if ($existinglink !== '' && !empty($row->zoommeetingid)) {
+        if ($existinglink !== '') {
             $row->zoomstatus = 'linked';
             $DB->update_record('local_btiportal_timetable', $row);
             return;

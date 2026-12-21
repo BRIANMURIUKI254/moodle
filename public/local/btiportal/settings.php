@@ -93,6 +93,12 @@ if ($hassiteconfig && isset($ADMIN) && $ADMIN->fulltree && isset($settings) && $
 
 if ($hassiteconfig && isset($ADMIN)) {
     $ADMIN->add('localplugins', new admin_externalpage(
+        'local_btiportal_intake_timetable',
+        'Intake timetable',
+        new moodle_url('/local/btiportal/intake_timetable.php'),
+        'local/btiportal:managetimetable'
+    ));
+    $ADMIN->add('localplugins', new admin_externalpage(
         'local_btiportal_progression',
         'Student progression',
         new moodle_url('/local/btiportal/student_progression.php'),

@@ -25,6 +25,7 @@ class list_timetable_entries extends external_api {
             'status' => new external_value(PARAM_ALPHANUMEXT, 'status', VALUE_DEFAULT, ''),
             'datestart' => new external_value(PARAM_INT, 'datestart', VALUE_DEFAULT, 0),
             'dateend' => new external_value(PARAM_INT, 'dateend', VALUE_DEFAULT, 0),
+            'programmecohortid' => new external_value(PARAM_INT, 'Programme intake id', VALUE_DEFAULT, 0),
         ]);
     }
 
@@ -38,12 +39,13 @@ class list_timetable_entries extends external_api {
         int $semesterid = 0,
         string $status = '',
         int $datestart = 0,
-        int $dateend = 0
+        int $dateend = 0,
+        int $programmecohortid = 0
     ): array {
         global $USER;
         self::validate_parameters(self::execute_parameters(), compact(
             'departmentid', 'programmeid', 'courseunitid', 'moodlecourseid', 'lecturerid',
-            'academicyearid', 'semesterid', 'status', 'datestart', 'dateend'
+            'academicyearid', 'semesterid', 'status', 'datestart', 'dateend', 'programmecohortid'
         ));
         department_auth_helper::require_operational_access(
             $departmentid > 0 ? $departmentid : null,
@@ -60,6 +62,7 @@ class list_timetable_entries extends external_api {
             'status' => $status,
             'datestart' => $datestart,
             'dateend' => $dateend,
+            'programmecohortid' => $programmecohortid,
         ]);
         return academic_api_response::for_external(academic_api_response::ok([
             'items' => $items,
