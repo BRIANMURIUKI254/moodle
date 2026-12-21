@@ -165,6 +165,10 @@ class short_course_run_helper {
             $mastercourseid = (int)$run['mastercourseid'];
         }
         if ((int)$run['courseid'] > 1 && $DB->record_exists('course', ['id' => (int)$run['courseid']])) {
+            $aligned = self::align_course_name($intakeid);
+            if (empty($aligned['ok'])) {
+                return $aligned;
+            }
             return ['ok' => true, 'courseid' => (int)$run['courseid'], 'already' => true];
         }
         $master = $DB->get_record('course', ['id' => $mastercourseid], '*', IGNORE_MISSING);
@@ -185,7 +189,8 @@ class short_course_run_helper {
         require_once($CFG->dirroot . '/backup/util/includes/backup_includes.php');
         require_once($CFG->dirroot . '/backup/util/includes/restore_includes.php');
         require_once($CFG->dirroot . '/course/lib.php');
-        $full = trim((string)$programme->name . ' — ' . (string)$intake['name']);
+        $full = trim('Short course — ' . (string)$programme->name . ' — '
+            . intake_offering_helper::intake_label($intake));
         $shortname = 'BTI-SC-' . $intakeid;
         if ($DB->record_exists('course', ['shortname' => $shortname])) {
             return ['ok' => false, 'errors' => [['field' => 'intake_id', 'message' => 'A Moodle course already uses this intake shortname. Review the existing course before retrying.']]];
@@ -243,6 +248,10 @@ class short_course_run_helper {
             }
             $restore->execute_plan();
             $restore->destroy();
+            $restoredcourse = $DB->get_record('course', ['id' => $newcourseid], '*', MUST_EXIST);
+            $restoredcourse->fullname = $full;
+            $restoredcourse->shortname = $shortname;
+            update_course($restoredcourse);
             $DB->set_field('course', 'startdate', (int)$intake['startdate'], ['id' => $newcourseid]);
             $DB->set_field('course', 'enddate', (int)$intake['enddate'], ['id' => $newcourseid]);
             if (empty($CFG->keeptempdirectoriesonbackup) && $backupbasepath !== '' && file_exists($backupbasepath)) {
@@ -262,6 +271,39 @@ class short_course_run_helper {
             }
             return ['ok' => false, 'errors' => [['field' => 'master_course_id', 'message' => 'Could not copy the master course: ' . $e->getMessage()]]];
         }
+    }
+
+    /** Align an existing short-course run with its programme and intake. */
+    public static function align_course_name(int $intakeid): array {
+        global $DB, $CFG;
+        $intake = programme_cohort_helper::get($intakeid);
+        $run = self::get_for_intake($intakeid);
+        if (!$intake || !$run || (int)$run['courseid'] <= 1) {
+            return ['ok' => false, 'errors' => [['field' => 'intake_id', 'message' => 'The short-course intake has no Moodle course']]];
+        }
+        $courseid = (int)$run['courseid'];
+        $course = $DB->get_record('course', ['id' => $courseid], '*', IGNORE_MISSING);
+        $programme = $DB->get_record('local_btiportal_programme', ['id' => (int)$intake['programmeid']], 'id,name', IGNORE_MISSING);
+        if (!$course || !$programme) {
+            return ['ok' => false, 'errors' => [['field' => 'intake_id', 'message' => 'Could not read the short-course Moodle course details']]];
+        }
+        $fullname = trim('Short course — ' . (string)$programme->name . ' — '
+            . intake_offering_helper::intake_label($intake));
+        $shortname = 'BTI-SC-' . $intakeid;
+        if ($DB->record_exists_select('course', 'shortname = :shortname AND id <> :courseid', [
+            'shortname' => $shortname,
+            'courseid' => $courseid,
+        ])) {
+            return ['ok' => false, 'errors' => [['field' => 'intake_id', 'message' => 'The canonical shortname is already used by another Moodle course']]];
+        }
+        if ($course->fullname === $fullname && $course->shortname === $shortname) {
+            return ['ok' => true, 'courseid' => $courseid, 'fullname' => $fullname, 'shortname' => $shortname, 'already' => 1];
+        }
+        require_once($CFG->dirroot . '/course/lib.php');
+        $course->fullname = $fullname;
+        $course->shortname = $shortname;
+        update_course($course);
+        return ['ok' => true, 'courseid' => $courseid, 'fullname' => $fullname, 'shortname' => $shortname, 'already' => 0];
     }
 
     /** @return array{paid:int, latest:int} Verified course payments for one application/intake. */

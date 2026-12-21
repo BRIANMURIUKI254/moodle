@@ -76,7 +76,7 @@ class intake_offering_helper {
             $backup->execute_plan();
             $backup->destroy();
 
-            $fullname = trim((string)$master->fullname . ' — ' . (string)$intake['name'] . ' — ' . (string)$unit->code);
+            $fullname = self::course_fullname($unit, $intake);
             $newcourseid = (int)\restore_dbops::create_new_course($fullname, $shortname, $categoryid);
             $restore = new \restore_controller($backupid, $newcourseid,
                 \backup::INTERACTIVE_NO, \backup::MODE_SAMESITE, $actorid, \backup::TARGET_NEW_COURSE);
@@ -91,6 +91,14 @@ class intake_offering_helper {
             }
             $restore->execute_plan();
             $restore->destroy();
+
+            // Restore can bring the master course's title and shortname back over
+            // the intake-specific values passed to create_new_course().
+            require_once($CFG->dirroot . '/course/lib.php');
+            $restoredcourse = $DB->get_record('course', ['id' => $newcourseid], '*', MUST_EXIST);
+            $restoredcourse->fullname = $fullname;
+            $restoredcourse->shortname = $shortname;
+            update_course($restoredcourse);
 
             $sectionnumber = 0;
             if ((int)$unit->sectionid > 0) {
@@ -162,6 +170,53 @@ class intake_offering_helper {
             'moodlecourseid' => $courseid,
         ], 'id ASC', '*', 0, 2);
         return count($rows) === 1 ? reset($rows) : null;
+    }
+
+    /** Align an existing offering course's title and shortname with its intake. */
+    public static function align_course_name(\stdClass $offering): array {
+        global $DB, $CFG;
+        $courseid = (int)$offering->moodlecourseid;
+        $intakeid = (int)$offering->programmecohortid;
+        $unitid = (int)$offering->courseunitid;
+        $semesterid = (int)$offering->semesterid;
+        $intake = programme_cohort_helper::get($intakeid);
+        $unit = $DB->get_record('local_btiportal_course_unit', ['id' => $unitid], 'id,code,name', IGNORE_MISSING);
+        $course = $DB->get_record('course', ['id' => $courseid], '*', IGNORE_MISSING);
+        if (!$intake || !$unit || !$course || $courseid <= 1) {
+            return ['ok' => false, 'errors' => [['field' => 'courseid', 'message' => 'Could not read the intake offering course details']]];
+        }
+
+        $fullname = self::course_fullname($unit, $intake);
+        $shortname = 'BTI-OFF-' . $intakeid . '-' . $unitid . '-' . $semesterid;
+        if ($DB->record_exists_select('course', 'shortname = :shortname AND id <> :courseid', [
+            'shortname' => $shortname,
+            'courseid' => $courseid,
+        ])) {
+            return ['ok' => false, 'errors' => [['field' => 'courseid', 'message' => 'The canonical shortname is already used by another Moodle course']]];
+        }
+        if ($course->fullname === $fullname && $course->shortname === $shortname) {
+            return ['ok' => true, 'courseid' => $courseid, 'fullname' => $fullname, 'shortname' => $shortname, 'already' => 1];
+        }
+        require_once($CFG->dirroot . '/course/lib.php');
+        $course->fullname = $fullname;
+        $course->shortname = $shortname;
+        update_course($course);
+        return ['ok' => true, 'courseid' => $courseid, 'fullname' => $fullname, 'shortname' => $shortname, 'already' => 0];
+    }
+
+    /** Build one readable title that distinguishes the unit and exact intake. */
+    public static function intake_label(array $intake): string {
+        $intakeyear = !empty($intake['startdate']) ? date('Y', (int)$intake['startdate']) : '';
+        $intakelabel = trim((string)($intake['name'] ?? '') . ($intakeyear !== '' ? ' ' . $intakeyear : ''));
+        $cohortcode = trim((string)($intake['cohortcode'] ?? ''));
+        if ($cohortcode !== '') {
+            $intakelabel .= ' (' . $cohortcode . ')';
+        }
+        return $intakelabel;
+    }
+
+    private static function course_fullname(\stdClass $unit, array $intake): string {
+        return trim((string)$unit->code . ' — ' . (string)$unit->name . ' — ' . self::intake_label($intake));
     }
 
     public static function is_master_course(int $courseid): bool {
