@@ -4070,5 +4070,13 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         \local_btiportal\webservice_register_helper::ensure_portal_functions(['local_btiportal_academic_delivery']);
         upgrade_plugin_savepoint(true, 2026122102, 'local', 'btiportal');
     }
+    if ($oldversion < 2026122104) {
+        \local_btiportal\webservice_register_helper::ensure_portal_functions([
+            'local_btiportal_assign_lecturer_intake',
+        ]);
+        external_update_descriptions('local_btiportal');
+        \local_btiportal\plugin_build_helper::refresh_git_sha();
+        upgrade_plugin_savepoint(true, 2026122104, 'local', 'btiportal');
+    }
     return true;
 }

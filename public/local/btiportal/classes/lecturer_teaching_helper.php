@@ -753,7 +753,12 @@ class lecturer_teaching_helper {
      *
      * @return array{ok:bool,record?:array,errors?:list}
      */
-    public static function assign_moodle_course(int $userid, int $courseid, string $roleshortname = 'editingteacher'): array {
+    public static function assign_moodle_course(
+        int $userid,
+        int $courseid,
+        string $roleshortname = 'editingteacher',
+        int $shortcourseintakeid = 0
+    ): array {
         global $DB;
 
         $roleshortname = strtolower(trim($roleshortname));
@@ -772,7 +777,20 @@ class lecturer_teaching_helper {
             'userid' => $userid,
             'status' => 'active',
         ]);
-        if (!$unitassigned && !self::user_teaches_short_course($userid, $courseid)) {
+        $assignedshortintake = false;
+        if ($shortcourseintakeid > 0) {
+            $intake = programme_cohort_helper::get($shortcourseintakeid);
+            $run = short_course_run_helper::get_for_intake($shortcourseintakeid);
+            $assignedshortintake = $intake
+                && short_course_run_helper::is_short_programme((int)$intake['programmeid'])
+                && (int)($run['courseid'] ?? 0) === $courseid
+                && (int)($intake['moodlecohortid'] ?? 0) > 0
+                && $DB->record_exists('cohort_members', [
+                    'cohortid' => (int)$intake['moodlecohortid'],
+                    'userid' => $userid,
+                ]);
+        }
+        if (!$unitassigned && !self::user_teaches_short_course($userid, $courseid) && !$assignedshortintake) {
             return ['ok' => false, 'errors' => [[
                 'field' => 'courseid',
                 'message' => 'Create an active teacher assignment on this intake offering before enrolling the lecturer',

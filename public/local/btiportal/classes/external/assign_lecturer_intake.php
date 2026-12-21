@@ -50,10 +50,34 @@ class assign_lecturer_intake extends external_api {
             return academic_api_response::for_external(academic_api_response::fail_field('programmecohortid', 'Moodle could not add the lecturer to this cohort'));
         }
 
+        $courseid = 0;
+        $deliverymodel = programme_helper::delivery_model((int)$intake['programmeid']);
+        if ($deliverymodel === 'short_course') {
+            $run = short_course_run_helper::get_for_intake($programmecohortid);
+            $courseid = (int)($run['courseid'] ?? 0);
+            if ($courseid <= 1) {
+                return academic_api_response::for_external(academic_api_response::fail_field(
+                    'programmecohortid', 'The short-course intake has no provisioned Moodle course yet.'
+                ));
+            }
+            $teaching = lecturer_teaching_helper::assign_moodle_course(
+                $userid,
+                $courseid,
+                'editingteacher',
+                $programmecohortid
+            );
+            if (empty($teaching['ok'])) {
+                $errors = $teaching['errors'] ?? [['field' => 'courseid', 'message' => 'Could not assign lecturer to the short-course Moodle run']];
+                return academic_api_response::for_external(academic_api_response::fail($errors));
+            }
+        }
+
         return academic_api_response::for_external(academic_api_response::ok([
             'ok' => true,
             'cohortid' => $cohortid,
             'already' => $wasmember,
+            'courseid' => $courseid,
+            'deliverymodel' => $deliverymodel,
         ]));
     }
 
@@ -62,6 +86,8 @@ class assign_lecturer_intake extends external_api {
             'ok' => new external_value(PARAM_BOOL, 'Lecturer is a cohort member'),
             'cohortid' => new external_value(PARAM_INT, 'Moodle cohort id'),
             'already' => new external_value(PARAM_BOOL, 'Membership already existed'),
+            'courseid' => new external_value(PARAM_INT, 'Short-course Moodle course id, if assigned', VALUE_OPTIONAL),
+            'deliverymodel' => new external_value(PARAM_ALPHANUMEXT, 'Programme delivery model', VALUE_OPTIONAL),
         ]);
     }
 }
