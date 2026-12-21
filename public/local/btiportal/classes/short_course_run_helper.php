@@ -8,6 +8,21 @@ defined('MOODLE_INTERNAL') || die();
  * continue to use the academic year/semester fee tables.
  */
 class short_course_run_helper {
+    /** Resolve the unique intake owning a short-course Moodle run. */
+    public static function intake_for_course(int $courseid): ?array {
+        global $DB;
+        if ($courseid <= 1 || !self::table_exists()) {
+            return null;
+        }
+        $rows = $DB->get_records('local_btiportal_short_course_run', ['courseid' => $courseid], 'id ASC', '*', 0, 2);
+        if (count($rows) !== 1) {
+            return null;
+        }
+        $row = reset($rows);
+        $intake = programme_cohort_helper::get((int)$row->programmecohortid);
+        return $intake && self::is_short_programme((int)$intake['programmeid']) ? $intake : null;
+    }
+
     public static function is_short_programme(int $programmeid): bool {
         return programme_helper::delivery_model($programmeid) === 'short_course';
     }

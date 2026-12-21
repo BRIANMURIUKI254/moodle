@@ -467,18 +467,24 @@ class student_semester_fees_helper {
                 (int)$p['semesterid']
             );
             $row = self::get_row($userid, (int)$p['academicyearid'], (int)$p['semesterid']);
-            $summary = semester_credit_helper::summary($userid, (int)$period['programmeid'],
-                (int)$p['academicyearid'], (int)$p['semesterid'], (int)$fee['amount'], (string)$fee['currency'], $row);
-            $paid = $summary['status'] === 'Paid' || $upfrontpaid;
-            $dueat = (int)($row->due_at ?? $p['due_at'] ?? $fee['due_at']);
+            // Keep the displayed obligation and its credit calculation on the same currency and amount.
             $amount = (int)($row && $row->amount > 0 ? $row->amount : $fee['amount']);
             $cur = strtoupper((string)($row->currency ?? $fee['currency'] ?? $currency));
+            $summary = semester_credit_helper::summary($userid, (int)$period['programmeid'],
+                (int)$p['academicyearid'], (int)$p['semesterid'], $amount, $cur, $row);
+            $paid = $summary['status'] === 'Paid' || $upfrontpaid;
+            $dueat = (int)($row->due_at ?? $p['due_at'] ?? $fee['due_at']);
             $currency = $cur;
 
             $iscurrent = (int)$period['academicyearid'] === (int)$p['academicyearid']
                 && (int)$period['semesterid'] === (int)$p['semesterid'];
             if ($upfront && !$upfrontpaid && !$iscurrent) {
                 $amount = 0;
+                $summary = semester_credit_helper::totals(0, 0);
+                $paid = false;
+            } else if ($upfrontpaid && $summary['status'] !== 'Paid') {
+                // The full-programme payment covers the remaining published periods.
+                $summary = semester_credit_helper::totals($amount, 0, true);
             }
 
             $displaystatus = $summary['status'];
@@ -545,12 +551,11 @@ class student_semester_fees_helper {
         $year = $DB->get_record('local_btiportal_academic_year', ['id' => $ay], 'id,name', IGNORE_MISSING);
         $sement = $DB->get_record('local_btiportal_semester', ['id' => $sem], 'id,name', IGNORE_MISSING);
         $row = self::get_row($userid, $ay, $sem);
-        $summary = semester_credit_helper::summary($userid, $prog, $ay, $sem,
-            (int)$fee['amount'], (string)$fee['currency'], $row);
-        $paid = $summary['status'] === 'Paid';
-        $dueat = (int)($row->due_at ?? $fee['due_at']);
         $amount = (int)($row && $row->amount > 0 ? $row->amount : $fee['amount']);
         $cur = strtoupper((string)($row->currency ?? $fee['currency'] ?? $currency));
+        $summary = semester_credit_helper::summary($userid, $prog, $ay, $sem, $amount, $cur, $row);
+        $paid = $summary['status'] === 'Paid';
+        $dueat = (int)($row->due_at ?? $fee['due_at']);
 
         $displaystatus = $summary['status'];
         if ($paid) {

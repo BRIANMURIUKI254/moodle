@@ -38,6 +38,22 @@ class student_graduation_helper {
                 $courses[] = ['name' => $intake['name'], 'courseid' => (int)$run['courseid']];
             }
         } else {
+            $bills = student_semester_fees_helper::list_bills_for_user($userid);
+            $billmap = [];
+            foreach ($bills['items'] as $bill) {
+                $billmap[$bill['academicyearid'] . ':' . $bill['semesterid']] = $bill;
+            }
+            $periods = $DB->get_records('local_btiportal_intake_period', ['programmecohortid' => $intake['id']]);
+            if (!$periods) {
+                $issues[] = 'Intake semester schedule is missing. Finance must confirm clearance.';
+            }
+            foreach ($periods as $period) {
+                $bill = $billmap[$period->academicyearid . ':' . $period->semesterid] ?? null;
+                if (!$bill || $bill['status'] !== 'Paid') {
+                    $issues[] = 'Finance clearance is missing for study year ' . $period->yearofstudy
+                        . ', semester ' . $period->semestersequence . '.';
+                }
+            }
             $tree = curriculum_delivery_helper::get_curriculum_delivery((int)$profile['curriculumid']);
             if (empty($tree['ok']) || empty($tree['record']['years'])) {
                 $issues[] = 'Curriculum structure is missing.';
@@ -58,8 +74,36 @@ class student_graduation_helper {
                             $lastyear = $year;
                             $lastsemester = $semester;
                         }
+                        $period = $DB->get_record('local_btiportal_intake_period', [
+                            'programmecohortid' => (int)$intake['id'],
+                            'yearofstudy' => (int)$year['yearnumber'],
+                            'semestersequence' => (int)$semester['semesternumber'],
+                        ], '*', IGNORE_MISSING);
+                        $confirmed = [];
+                        if ($period) {
+                            foreach (elective_helper::list_student_selections($userid,
+                                    (int)$period->academicyearid, (int)$period->semesterid, 'confirmed') as $selection) {
+                                $confirmed[(int)$selection['courseunitid']] = true;
+                            }
+                        }
+                        foreach (elective_helper::list_groups((int)$profile['curriculumid'],
+                                (int)$year['yearnumber'], (int)$semester['semesternumber'], 'active') as $group) {
+                            $selected = [];
+                            foreach ($group['units'] ?? [] as $groupunit) {
+                                $unitid = (int)$groupunit['courseunitid'];
+                                if (isset($confirmed[$unitid])) {
+                                    $selected[] = $unitid;
+                                }
+                            }
+                            $validation = elective_helper::validate_group_selection($group, $selected);
+                            if (!$validation['ok']) {
+                                $issues[] = 'Confirmed elective selections do not meet the configured requirements for '
+                                    . $group['name'] . '.';
+                            }
+                        }
                         foreach ($semester['courseunits'] as $unit) {
-                            if (($unit['requirementtype'] ?? 'required') !== 'required') {
+                            $required = ($unit['requirementtype'] ?? 'required') === 'required';
+                            if (!$required && !isset($confirmed[(int)$unit['id']])) {
                                 continue;
                             }
                             $unit['yearofstudy'] = (int)$year['yearnumber'];
@@ -132,6 +176,8 @@ class student_graduation_helper {
                 if (!$history['ok']) {
                     throw new \moodle_exception('invalidparameter');
                 }
+                graduation_delivery_helper::enqueue((int)$history['record']['id'], $userid,
+                    (int)$profile['programmecohortid']);
                 $transaction->allow_commit();
             } catch (\Throwable $e) {
                 $transaction->rollback($e);
