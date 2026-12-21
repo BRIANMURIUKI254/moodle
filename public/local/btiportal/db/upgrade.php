@@ -4078,5 +4078,69 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         \local_btiportal\plugin_build_helper::refresh_git_sha();
         upgrade_plugin_savepoint(true, 2026122104, 'local', 'btiportal');
     }
+
+    if ($oldversion < 2026122200) {
+        // The portal was rebuilt after the data reset, while its manually-created
+        // external service retained only a small subset of function links. Sync
+        // every BTI function plus the Moodle functions used by the portal.
+        // Calls still run under each token user's own Moodle permissions.
+        if (core_component::get_plugin_directory('local', 'btizoomapi')) {
+            external_update_descriptions('local_btizoomapi');
+        }
+        \local_btiportal\webservice_register_helper::ensure_all_portal_functions([
+            'core_calendar_create_calendar_events',
+            'core_calendar_delete_calendar_events',
+            'core_calendar_get_calendar_events',
+            'core_course_create_courses',
+            'core_course_get_categories',
+            'core_course_get_contents',
+            'core_course_get_courses_by_field',
+            'core_course_update_courses',
+            'core_enrol_get_enrolled_users',
+            'core_enrol_get_users_courses',
+            'core_message_get_conversation_messages',
+            'core_message_get_conversations',
+            'core_message_get_unread_conversations_count',
+            'core_message_get_unread_notification_count',
+            'core_message_mark_all_conversation_messages_as_read',
+            'core_message_mark_notification_read',
+            'core_message_search_contacts',
+            'core_message_send_instant_messages',
+            'core_role_assign_roles',
+            'core_user_create_users',
+            'core_user_delete_users',
+            'core_user_get_users',
+            'core_user_get_users_by_field',
+            'core_user_update_picture',
+            'core_user_update_users',
+            'core_webservice_get_site_info',
+            'enrol_manual_enrol_users',
+            'message_popup_get_popup_notifications',
+            'message_popup_get_unread_popup_notification_count',
+            'mod_assign_get_assignments',
+            'mod_assign_get_grades',
+            'mod_assign_get_submission_status',
+            'mod_assign_get_submissions',
+            'mod_assign_save_submission',
+            'mod_assign_submit_for_grading',
+            'mod_forum_add_discussion',
+            'mod_forum_add_discussion_post',
+            'mod_forum_get_discussion_posts',
+            'mod_forum_get_forum_discussions',
+            'mod_forum_get_forums_by_courses',
+            'mod_quiz_get_attempt_access_information',
+            'mod_quiz_get_attempt_review',
+            'mod_quiz_get_quiz_access_information',
+            'mod_quiz_get_user_best_grade',
+            'mod_quiz_get_user_quiz_attempts',
+            'mod_quiz_process_attempt',
+            'mod_quiz_save_attempt',
+            'mod_quiz_start_attempt',
+            'local_btizoomapi_ensure_zoom_link',
+            'local_btizoomapi_get_zoom_link',
+        ]);
+        \local_btiportal\plugin_build_helper::refresh_git_sha();
+        upgrade_plugin_savepoint(true, 2026122200, 'local', 'btiportal');
+    }
     return true;
 }

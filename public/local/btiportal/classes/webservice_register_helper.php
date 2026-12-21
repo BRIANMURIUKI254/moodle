@@ -63,4 +63,30 @@ class webservice_register_helper {
             'missing' => $missing,
         ];
     }
+
+    /**
+     * Link every installed BTI Portal external function and the listed Moodle
+     * core functions to the restricted portal services. Function capabilities
+     * and each caller's Moodle permissions still apply at execution time.
+     *
+     * @param list<string> $additionalfunctions Moodle core/module functions used by the portal.
+     * @return array{registered:int,linked:int,missing:list<string>}
+     */
+    public static function ensure_all_portal_functions(array $additionalfunctions = []): array {
+        global $DB;
+
+        external_update_descriptions('local_btiportal');
+        $records = $DB->get_records('external_functions', null, 'name ASC', 'id, name');
+        $functionnames = [];
+        foreach ($records as $record) {
+            if (str_starts_with((string)$record->name, 'local_btiportal_')) {
+                $functionnames[] = (string)$record->name;
+            }
+        }
+
+        return self::ensure_portal_functions(array_values(array_unique(array_merge(
+            $functionnames,
+            $additionalfunctions
+        ))));
+    }
 }
