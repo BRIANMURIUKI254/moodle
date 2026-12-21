@@ -16,12 +16,17 @@ class get_current_user_context extends external_api {
     }
 
     public static function execute(): array {
-        global $DB, $USER;
+        global $USER;
         self::validate_parameters(self::execute_parameters(), []);
-        $roles = $DB->get_fieldset_sql(
-            'SELECT DISTINCT r.shortname FROM {role_assignments} ra JOIN {role} r ON r.id = ra.roleid WHERE ra.userid = ?',
-            [$USER->id]
-        );
+        $portal = \local_btiportal\portal_role_helper::resolve_for_user((int)$USER->id);
+        $roles = $portal['roles'];
+        if ($portal['isinstructor']
+                && !array_intersect(['editingteacher', 'teacher', 'lecturer'], array_map('strtolower', $roles))) {
+            // The frontend derives its portal bucket from this role list. Mark
+            // an active department lecturer as a lecturer without assigning a
+            // broad Moodle system role.
+            $roles[] = 'lecturer';
+        }
         $forcepasswordchange = (bool) get_user_preferences('auth_forcepasswordchange', false, $USER);
         $leadership = department_auth_helper::get_leadership_departments((int)$USER->id);
         $primarydeptid = 0;

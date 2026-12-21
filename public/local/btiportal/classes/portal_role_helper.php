@@ -51,7 +51,22 @@ class portal_role_helper {
             || in_array('lecturer', $roleslower, true);
         $teachingsections = unit_helper::get_my_teaching_sections($userid);
         $hasteachingsections = !empty($teachingsections);
-        $isinstructor = $hasteacherrole || $hasteachingsections;
+        // Newly created lecturers may not yet have a course-unit assignment.
+        // Their active lecturer-to-department record is enough to choose the
+        // lecturer portal; it does not grant Moodle course or admin capabilities.
+        $now = time();
+        $haslecturerdepartment = $DB->record_exists_sql(
+            "SELECT 1
+               FROM {local_btiportal_lecturer_dept} ld
+               JOIN {local_btiportal_department} d ON d.id = ld.departmentid
+              WHERE ld.userid = :userid
+                AND ld.status = 'active'
+                AND d.status = 'active'
+                AND (COALESCE(ld.timestart, 0) = 0 OR ld.timestart <= :now1)
+                AND (COALESCE(ld.timeend, 0) = 0 OR ld.timeend >= :now2)",
+            ['userid' => $userid, 'now1' => $now, 'now2' => $now]
+        );
+        $isinstructor = $hasteacherrole || $hasteachingsections || $haslecturerdepartment;
 
         $hascoursestudentrole = student_profile_helper::has_course_student_role($userid);
         $hasstudentprofile = $DB->record_exists('local_btiportal_student_profile', ['userid' => $userid]);
