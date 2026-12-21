@@ -779,6 +779,16 @@ class lecturer_teaching_helper {
             ]]];
         }
 
+        if ($offering) {
+            $alignedcourse = intake_offering_helper::align_course_name($offering);
+            if (empty($alignedcourse['ok'])) {
+                return ['ok' => false, 'errors' => $alignedcourse['errors'] ?? [[
+                    'field' => 'courseid',
+                    'message' => 'Could not align the Moodle course name with its intake offering',
+                ]]];
+            }
+        }
+
         $role = $DB->get_record('role', ['shortname' => $roleshortname]);
         if (!$role) {
             return ['ok' => false, 'errors' => [['field' => 'role', 'message' => 'Moodle teaching role not configured']]];
