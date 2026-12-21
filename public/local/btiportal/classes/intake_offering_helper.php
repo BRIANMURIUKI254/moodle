@@ -205,14 +205,18 @@ class intake_offering_helper {
     }
 
     /** Build one readable title that distinguishes the unit and exact intake. */
-    private static function course_fullname(\stdClass $unit, array $intake): string {
+    public static function intake_label(array $intake): string {
         $intakeyear = !empty($intake['startdate']) ? date('Y', (int)$intake['startdate']) : '';
         $intakelabel = trim((string)($intake['name'] ?? '') . ($intakeyear !== '' ? ' ' . $intakeyear : ''));
         $cohortcode = trim((string)($intake['cohortcode'] ?? ''));
         if ($cohortcode !== '') {
             $intakelabel .= ' (' . $cohortcode . ')';
         }
-        return trim((string)$unit->code . ' — ' . (string)$unit->name . ' — ' . $intakelabel);
+        return $intakelabel;
+    }
+
+    private static function course_fullname(\stdClass $unit, array $intake): string {
+        return trim((string)$unit->code . ' — ' . (string)$unit->name . ' — ' . self::intake_label($intake));
     }
 
     public static function is_master_course(int $courseid): bool {
