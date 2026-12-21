@@ -103,6 +103,7 @@ class upsert_admissions_intake extends external_api {
         return [
             'ok' => true,
             'intakeId' => (int)$result['id'],
+            'moodleCohortId' => (int)($result['moodlecohortid'] ?? 0),
             'warnings' => $result['warnings'] ?? [],
         ];
     }
@@ -111,6 +112,7 @@ class upsert_admissions_intake extends external_api {
         return new external_single_structure([
             'ok' => new external_value(PARAM_BOOL, 'ok'),
             'intakeId' => new external_value(PARAM_INT, 'intake row id'),
+            'moodleCohortId' => new external_value(PARAM_INT, 'Linked or created Moodle cohort id'),
             'warnings' => new external_multiple_structure(
                 new external_single_structure([
                     'field' => new external_value(PARAM_TEXT, 'field name'),

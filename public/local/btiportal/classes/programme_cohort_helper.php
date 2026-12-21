@@ -401,14 +401,20 @@ class programme_cohort_helper {
                 'sharedintakeid' => $sharedintakeid,
             ]);
             if ($existingassociation) {
+                $cohortlink = self::ensure_moodle_cohort_linked((int)$existingassociation->id);
+                $linkwarnings = $cohortlink['ok'] ? [] : [[
+                    'field' => 'moodlecohortid',
+                    'message' => 'Intake already existed, but its Moodle cohort could not be linked. Retry saving the intake.',
+                ]];
                 return [
                     'ok' => true,
                     'id' => (int)$existingassociation->id,
+                    'moodlecohortid' => (int)($cohortlink['moodlecohortid'] ?? 0),
                     'alreadylinked' => true,
-                    'warnings' => [[
+                    'warnings' => array_merge($linkwarnings, [[
                         'field' => 'shared_intake_id',
                         'message' => 'This shared intake is already linked to the selected programme; the existing intake was kept.',
-                    ]],
+                    ]]),
                 ];
             }
         }
@@ -512,7 +518,16 @@ class programme_cohort_helper {
             if ($academicyearid > 0 && $semesterid > 0) {
                 intake_period_helper::sync_intake_default($id);
             }
-            return ['ok' => true, 'id' => $id, 'warnings' => $warnings];
+            $cohortlink = self::ensure_moodle_cohort_linked($id);
+            if (empty($cohortlink['ok'])) {
+                $warnings[] = ['field' => 'moodlecohortid', 'message' => 'Intake saved, but its Moodle cohort could not be created. Retry saving the intake.'];
+            }
+            return [
+                'ok' => true,
+                'id' => $id,
+                'moodlecohortid' => (int)($cohortlink['moodlecohortid'] ?? 0),
+                'warnings' => $warnings,
+            ];
         }
 
         $row->timecreated = $now;
@@ -544,7 +559,16 @@ class programme_cohort_helper {
         if ($academicyearid > 0 && $semesterid > 0) {
             intake_period_helper::sync_intake_default($newid);
         }
-        return ['ok' => true, 'id' => $newid, 'warnings' => $warnings];
+        $cohortlink = self::ensure_moodle_cohort_linked($newid);
+        if (empty($cohortlink['ok'])) {
+            $warnings[] = ['field' => 'moodlecohortid', 'message' => 'Intake saved, but its Moodle cohort could not be created. Retry saving the intake.'];
+        }
+        return [
+            'ok' => true,
+            'id' => $newid,
+            'moodlecohortid' => (int)($cohortlink['moodlecohortid'] ?? 0),
+            'warnings' => $warnings,
+        ];
     }
 
     public static function delete_intake(int $id, int $programmeid): bool {
