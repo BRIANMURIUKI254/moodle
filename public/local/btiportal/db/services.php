@@ -2,6 +2,13 @@
 defined('MOODLE_INTERNAL') || die();
 
 $functions = [
+    'local_btiportal_academic_delivery' => [
+        'classname' => 'local_btiportal\\external\\academic_delivery',
+        'methodname' => 'execute',
+        'description' => 'Review graduations, deliver awards and record lecture attendance.',
+        'type' => 'write',
+        'ajax' => true,
+    ],
     'local_btiportal_get_current_user_context' => [
         'classname'   => 'local_btiportal\\external\\get_current_user_context',
         'methodname'  => 'execute',
