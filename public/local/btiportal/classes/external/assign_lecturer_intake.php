@@ -10,6 +10,9 @@ use core_external\external_value;
 use local_btiportal\academic_api_response;
 use local_btiportal\academic_auth_helper;
 use local_btiportal\programme_cohort_helper;
+use local_btiportal\programme_helper;
+use local_btiportal\short_course_run_helper;
+use local_btiportal\lecturer_teaching_helper;
 
 class assign_lecturer_intake extends external_api {
     public static function execute_parameters(): external_function_parameters {
