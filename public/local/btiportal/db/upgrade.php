@@ -4142,5 +4142,23 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         \local_btiportal\plugin_build_helper::refresh_git_sha();
         upgrade_plugin_savepoint(true, 2026122200, 'local', 'btiportal');
     }
+    if ($oldversion < 2026122201) {
+        // Portal image uploads use webservice/upload.php and public catalogue
+        // images use webservice/pluginfile.php. Both are disabled by default
+        // when the custom service is created, so enable them for the portal API.
+        $service = $DB->get_record(
+            'external_services',
+            ['shortname' => 'bti_portal_api'],
+            '*',
+            IGNORE_MISSING
+        );
+        if ($service) {
+            $service->uploadfiles = 1;
+            $service->downloadfiles = 1;
+            $DB->update_record('external_services', $service);
+        }
+        \local_btiportal\plugin_build_helper::refresh_git_sha();
+        upgrade_plugin_savepoint(true, 2026122201, 'local', 'btiportal');
+    }
     return true;
 }
