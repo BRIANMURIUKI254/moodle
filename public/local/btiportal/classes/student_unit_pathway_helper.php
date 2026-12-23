@@ -26,12 +26,18 @@ class student_unit_pathway_helper {
         ];
 
         $profile = student_profile_helper::get_by_userid($userid);
-        if (!$profile || (int)($profile['curriculumid'] ?? 0) <= 0) {
+        if (!$profile) {
             return $empty;
         }
 
         $profile = student_delivery_plan_helper::resolve_placement_gaps($profile, false);
-        $curriculumid = (int)$profile['curriculumid'];
+        // Intake curriculum overrides are valid placement for semester-based
+        // students even when the legacy profile curriculum field is empty.
+        $curriculumid = student_intake_helper::effective_curriculum_id($profile);
+        if ($curriculumid <= 0) {
+            return $empty;
+        }
+        $profile['curriculumid'] = $curriculumid;
         $period = academic_period_resolver::for_student($userid);
         if (empty($period['ready'])) {
             return $empty;

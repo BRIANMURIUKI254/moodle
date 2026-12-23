@@ -13,6 +13,7 @@ use local_btiportal\academic_auth_helper;
 use local_btiportal\academic_calendar_helper;
 use local_btiportal\lecturer_department_helper;
 use local_btiportal\lecturer_teaching_helper;
+use local_btiportal\short_course_run_helper;
 use local_btiportal\timetable_helper;
 
 /**
@@ -89,6 +90,58 @@ class get_my_lecturer_workspace extends external_api {
         $allunits = lecturer_teaching_helper::list_course_units($userid, 'active');
         $moodlecourses = lecturer_teaching_helper::list_moodle_teaching_courses($userid);
         $programmecourses = lecturer_teaching_helper::list_assigned_programme_courses($userid);
+        // Short courses are taught as individual intake runs, without a course-unit
+        // offering. Add their existing teaching-course records to the card data.
+        $listedcourses = array_fill_keys(array_column($programmecourses, 'courseid'), true);
+        // Use existing active teaching enrolments for display. The workspace's
+        // Moodle course list can omit short runs without a published timetable.
+        foreach (enrol_get_all_users_courses($userid, true) as $enrolledcourse) {
+            $courseid = (int)$enrolledcourse->id;
+            if ($courseid <= SITEID || !$enrolledcourse->visible) {
+                continue;
+            }
+            $context = \context_course::instance($courseid, IGNORE_MISSING);
+            if (!$context) {
+                continue;
+            }
+            $roles = get_user_roles($context, $userid, false);
+            $teachingroles = array_filter($roles, static fn($role) =>
+                in_array((string)$role->shortname, \local_btiportal\academic_constants::MOODLE_TEACHING_ROLES, true)
+            );
+            if (!$teachingroles) {
+                continue;
+            }
+            $course = [
+                'fullname' => (string)$enrolledcourse->fullname,
+                'shortname' => (string)$enrolledcourse->shortname,
+                'visible' => (int)$enrolledcourse->visible,
+                'statuslabel' => 'active',
+            ];
+            if (isset($listedcourses[$courseid]) || $course['statuslabel'] !== 'active' || !$course['visible']) {
+                continue;
+            }
+            $intake = short_course_run_helper::intake_for_course($courseid);
+            if (!$intake) {
+                continue;
+            }
+            $programme = $DB->get_record('local_btiportal_programme', ['id' => (int)$intake['programmeid']], '*', IGNORE_MISSING);
+            if (!$programme || $programme->status !== 'active') {
+                continue;
+            }
+            $programmecourses[] = [
+                'courseid' => $courseid,
+                'offeringid' => 0,
+                'programmecohortid' => (int)$intake['id'],
+                'programmeid' => (int)$programme->id,
+                'programmecode' => (string)$programme->code,
+                'programmename' => (string)$programme->name,
+                'fullname' => (string)$course['fullname'],
+                'shortname' => (string)$course['shortname'],
+                'visible' => (int)$course['visible'],
+                'statuslabel' => 'active',
+            ];
+            $listedcourses[$courseid] = true;
+        }
 
         $now = time();
         $weekstart = strtotime('monday this week', $now);

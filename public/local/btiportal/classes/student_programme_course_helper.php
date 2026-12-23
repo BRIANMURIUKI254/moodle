@@ -86,6 +86,35 @@ class student_programme_course_helper {
             $mapped[$cid] = true;
         }
 
+        // A short-course Moodle course belongs to the student's admissions
+        // intake, not to a semester curriculum or programme container course.
+        // Resolve only the run attached to this student's own intake and only
+        // expose it when Moodle confirms that the student is enrolled in it.
+        $profile = student_profile_helper::get_by_userid($userid);
+        $intakeid = (int)($profile['programmecohortid'] ?? 0);
+        if ($intakeid > 0) {
+            $intake = programme_cohort_helper::get($intakeid);
+            if ($intake && short_course_run_helper::is_short_programme((int)$intake['programmeid'])) {
+                $run = short_course_run_helper::get_for_intake($intakeid);
+                $cid = (int)($run['courseid'] ?? 0);
+                $programmeid = (int)$intake['programmeid'];
+                $programme = $DB->get_record(
+                    'local_btiportal_programme',
+                    ['id' => $programmeid],
+                    'id,code,name',
+                    IGNORE_MISSING
+                );
+                if ($cid > 1 && isset($byid[$cid]) && !isset($mapped[$cid]) && $programme) {
+                    $items[] = [
+                        'courseid' => $cid,
+                        'programmeid' => $programmeid,
+                        'programmecode' => (string)$programme->code,
+                        'programmename' => (string)$programme->name,
+                    ];
+                }
+            }
+        }
+
         return $items;
     }
 
