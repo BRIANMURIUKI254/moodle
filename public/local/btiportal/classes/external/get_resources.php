@@ -10,7 +10,10 @@ use core_external\external_single_structure;
 use core_external\external_value;
 use local_btiportal\content_helper;
 use local_btiportal\fees_gate_helper;
+use local_btiportal\short_course_run_helper;
 use local_btiportal\student_assessment_entitlement_helper;
+use local_btiportal\student_intake_helper;
+use local_btiportal\student_profile_helper;
 
 class get_resources extends external_api {
     public static function execute_parameters(): external_function_parameters {
