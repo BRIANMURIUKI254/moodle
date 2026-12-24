@@ -4173,5 +4173,34 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         // programme-level awards and curriculum unit ids; no schema change.
         upgrade_plugin_savepoint(true, 2026122401, 'local', 'btiportal');
     }
+    if ($oldversion < 2026122403) {
+        // Immutable manual semester payment and reversal ledger for finance staff.
+        $table = new xmldb_table('local_btiportal_semester_payment');
+        if (!$dbman->table_exists($table)) {
+            $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+            $table->add_field('userid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('programmeid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('academicyearid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('semesterid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('eventtype', XMLDB_TYPE_CHAR, '16', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('amount', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('currency', XMLDB_TYPE_CHAR, '3', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('method', XMLDB_TYPE_CHAR, '32', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('reference', XMLDB_TYPE_CHAR, '255', null, XMLDB_NOTNULL, null, '');
+            $table->add_field('note', XMLDB_TYPE_TEXT, null, null, null, null, null);
+            $table->add_field('relatedpaymentid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $table->add_field('idempotencykey', XMLDB_TYPE_CHAR, '128', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('recordedby', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('paidat', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+            $table->add_index('semester_payment_idem_uq', XMLDB_INDEX_UNIQUE, ['idempotencykey']);
+            $table->add_index('semester_payment_user_ix', XMLDB_INDEX_NOTUNIQUE,
+                ['userid', 'academicyearid', 'semesterid', 'timecreated']);
+            $table->add_index('semester_payment_related_ix', XMLDB_INDEX_NOTUNIQUE, ['relatedpaymentid']);
+            $dbman->create_table($table);
+        }
+        upgrade_plugin_savepoint(true, 2026122403, 'local', 'btiportal');
+    }
     return true;
 }

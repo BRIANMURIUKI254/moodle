@@ -76,6 +76,9 @@ class semester_credit_helper {
         }
         try {
             $credit = self::initial_credit($userid, $programmeid, $yearid, $semesterid, $currency);
+            // Offline finance entries are stored separately from Paystack attempts and
+            // the legacy paid flag. They reduce the same published bill balance.
+            $credit += semester_manual_payment_helper::credit($userid, $programmeid, $yearid, $semesterid);
             if ($credit === 0 && $row && str_starts_with((string)($row->reference ?? ''), 'intake:')) {
                 throw new \DomainException('The admission payment needs finance reconciliation.');
             }
