@@ -1496,6 +1496,12 @@ class assessment_helper {
                 'inputname' => $prefix . 'answer',
                 'inputvalue' => (string)$qa->get_last_qt_var('answer', ''),
                 'requiresfile' => 0,
+                'attachmentslimit' => 0,
+                'attachmentsrequired' => 0,
+                'attachmentfiletypes' => '',
+                'attachmentsinputname' => '',
+                'attachmentsitemid' => 0,
+                'attachmentfiles' => [],
             ];
 
             if ($qtype === 'multichoice' && method_exists($question, 'get_order')) {
@@ -1544,6 +1550,21 @@ class assessment_helper {
             } else if ($qtype === 'essay') {
                 $item['requiresfile'] = !empty($question->attachments) ? 1 : 0;
                 $item['inputvalue'] = (string)$qa->get_last_qt_var('answer', '');
+                if ($item['requiresfile']) {
+                    $item['attachmentslimit'] = (int)$question->attachments;
+                    $item['attachmentsrequired'] = (int)$question->attachmentsrequired;
+                    $item['attachmentfiletypes'] = (string)($question->filetypeslist ?? '');
+                    $item['attachmentsinputname'] = $prefix . 'attachments';
+                    $item['attachmentsitemid'] = $qa->prepare_response_files_draft_itemid(
+                        'attachments', (int)$context->id
+                    );
+                    foreach ($qa->get_last_qt_files('attachments', (int)$context->id) as $file) {
+                        $item['attachmentfiles'][] = [
+                            'filename' => $file->get_filename(),
+                            'filesize' => $file->get_filesize(),
+                        ];
+                    }
+                }
             }
 
             $questions[] = $item;
