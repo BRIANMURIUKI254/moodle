@@ -2,7 +2,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'local_btiportal';
-$plugin->version   = 2026122404;
+$plugin->version   = 2026122405;
 $plugin->requires  = 2024041600;
 $plugin->maturity  = MATURITY_STABLE;
-$plugin->release   = '1.10.58';
+$plugin->release   = '1.10.59';

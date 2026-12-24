@@ -26,7 +26,42 @@ $messagetype = \core\output\notification::NOTIFY_INFO;
 if (data_submitted()) {
     require_sesskey();
     $action = optional_param('action', '', PARAM_ALPHANUMEXT);
-    if ($action === 'record_payment') {
+    if ($action === 'set_manual_bill') {
+        $amount = semester_fees_helper::parse_usd_decimal(optional_param('amount', '', PARAM_RAW_TRIMMED));
+        $duedate = optional_param('duedate', '', PARAM_RAW_TRIMMED);
+        $dueat = 0;
+        if ($duedate !== '') {
+            $parseddate = \DateTimeImmutable::createFromFormat('!Y-m-d', $duedate, new \DateTimeZone('UTC'));
+            $dateerrors = \DateTimeImmutable::getLastErrors();
+            if (!$parseddate || ($dateerrors && ($dateerrors['warning_count'] || $dateerrors['error_count']))
+                    || $parseddate->format('Y-m-d') !== $duedate) {
+                $message = 'Enter a valid due date or leave it blank.';
+            } else {
+                $dueat = $parseddate->getTimestamp();
+            }
+        }
+        if ($message === '' && empty($amount['ok'])) {
+            $message = $amount['errors'][0]['message'] ?? 'Enter a valid bill amount.';
+        }
+        if ($message === '') {
+            $result = semester_manual_payment_helper::set_manual_bill(
+                $userid,
+                $yearid,
+                $semesterid,
+                (int)$amount['amount'],
+                optional_param('currency', 'KES', PARAM_ALPHANUMEXT),
+                $dueat,
+                (int)$USER->id
+            );
+            if (!empty($result['ok'])) {
+                redirect(new moodle_url($url, [
+                    'userid' => $userid, 'academicyearid' => $yearid, 'semesterid' => $semesterid,
+                ]), 'Student-specific semester bill saved.', null, \core\output\notification::NOTIFY_SUCCESS);
+            }
+            $message = $result['errors'][0]['message'] ?? 'The bill was not saved.';
+        }
+        $messagetype = \core\output\notification::NOTIFY_ERROR;
+    } else if ($action === 'record_payment') {
         $amount = semester_fees_helper::parse_usd_decimal(optional_param('amount', '', PARAM_RAW_TRIMMED));
         $paiddate = optional_param('paiddate', '', PARAM_RAW_TRIMMED);
         $parseddate = \DateTimeImmutable::createFromFormat('!Y-m-d', $paiddate, new \DateTimeZone('UTC'));
@@ -87,7 +122,35 @@ $profile = $userid > 0 ? student_profile_helper::get_by_userid($userid) : null;
 if ($userid > 0 && !$profile) {
     throw new moodle_exception('invaliduser');
 }
-$periods = $profile ? semester_fees_helper::list_published_periods_for_programme((int)$profile['programmeid']) : [];
+$periods = [];
+if ($profile) {
+    $published = semester_fees_helper::list_published_periods_for_programme((int)$profile['programmeid']);
+    $publishedbykey = [];
+    foreach ($published as $period) {
+        $publishedbykey[(int)$period['academicyearid'] . ':' . (int)$period['semesterid']] = $period;
+    }
+    $calendarperiods = $DB->get_records_sql(
+        "SELECT sem.id AS semesterid, sem.academicyearid, sem.name AS semester,
+                ay.name AS academic_year, sem.startdate
+           FROM {local_btiportal_semester} sem
+           JOIN {local_btiportal_academic_year} ay ON ay.id = sem.academicyearid
+       ORDER BY ay.startdate DESC, sem.sequence DESC"
+    );
+    foreach ($calendarperiods as $calendarperiod) {
+        $periodkey = (int)$calendarperiod->academicyearid . ':' . (int)$calendarperiod->semesterid;
+        $scheduled = $publishedbykey[$periodkey] ?? null;
+        $periods[] = [
+            'academicyearid' => (int)$calendarperiod->academicyearid,
+            'semesterid' => (int)$calendarperiod->semesterid,
+            'academic_year' => (string)$calendarperiod->academic_year,
+            'semester' => (string)$calendarperiod->semester,
+            'amount' => (int)($scheduled['amount'] ?? 0),
+            'currency' => (string)($scheduled['currency'] ?? semester_fees_helper::DEFAULT_CURRENCY),
+            'due_at' => (int)($scheduled['due_at'] ?? 0),
+            'published' => (bool)$scheduled,
+        ];
+    }
+}
 $selectedperiod = null;
 foreach ($periods as $period) {
     if ((int)$period['academicyearid'] === $yearid && (int)$period['semesterid'] === $semesterid) {
@@ -121,12 +184,15 @@ echo html_writer::end_div();
 if ($profile) {
     $periodoptions = [];
     foreach ($periods as $period) {
-        $periodoptions[(int)$period['academicyearid'] . ':' . (int)$period['semesterid']] =
-            trim($period['academic_year'] . ' — ' . $period['semester']);
+        $periodkey = (int)$period['academicyearid'] . ':' . (int)$period['semesterid'];
+        $billrow = student_semester_fees_helper::get_row($userid, (int)$period['academicyearid'], (int)$period['semesterid']);
+        $suffix = !empty($period['published']) ? ' — programme fee published'
+            : (($billrow && (string)$billrow->source === 'manual_bill') ? ' — student bill set' : ' — bill not set');
+        $periodoptions[$periodkey] = trim($period['academic_year'] . ' — ' . $period['semester'] . $suffix);
     }
     $currentkey = $yearid . ':' . $semesterid;
     echo html_writer::start_div('col-md-4');
-    echo html_writer::label('Published semester', 'fee-ledger-period');
+    echo html_writer::label('Semester', 'fee-ledger-period');
     echo html_writer::select($periodoptions, 'period', $currentkey, false, [
         'id' => 'fee-ledger-period', 'class' => 'form-select',
     ]);
@@ -139,11 +205,20 @@ echo html_writer::end_div();
 echo html_writer::end_tag('form');
 
 if ($profile && !$periods) {
-    echo $OUTPUT->notification('No published semester fee schedule exists for this student’s programme. Publish the semester fee schedule first; no payment can be applied until a bill exists.', 'warning');
+    echo $OUTPUT->notification('No academic semesters are configured. Add the academic year and semester first, then return here to set this student’s bill.', 'warning');
 } else if ($profile && $selectedperiod) {
     $bill = semester_fees_helper::compute_student_total((int)$profile['programmeid'], $yearid, $semesterid);
     $billrow = student_semester_fees_helper::get_row($userid, $yearid, $semesterid);
-    if ($billrow && (int)$billrow->amount > 0) {
+    if (empty($bill['published']) && $billrow && (string)$billrow->source === 'manual_bill'
+            && (int)$billrow->programmeid === (int)$profile['programmeid'] && (int)$billrow->amount > 0) {
+        $bill = [
+            'amount' => (int)$billrow->amount,
+            'currency' => strtoupper((string)$billrow->currency),
+            'due_at' => (int)$billrow->due_at,
+            'published' => true,
+        ];
+    }
+    if (!empty($bill['published']) && $billrow && (int)$billrow->amount > 0) {
         $bill['amount'] = (int)$billrow->amount;
         $bill['currency'] = strtoupper((string)($billrow->currency ?: $bill['currency']));
     }
@@ -153,18 +228,45 @@ if ($profile && !$periods) {
 
     $studentname = $selectedstudent['fullname'] ?? ($studentoptions[$userid] ?? 'Student');
     echo $OUTPUT->heading(s((string)$studentname) . ' — ' . s($selectedperiod['academic_year'] . ' ' . $selectedperiod['semester']), 3);
-    echo html_writer::start_div('card mb-4');
-    echo html_writer::start_div('card-body');
-    $programmename = $DB->get_field('local_btiportal_programme', 'name', ['id' => (int)$profile['programmeid']]);
-    echo html_writer::tag('p', 'Programme: ' . s((string)($programmename ?: $profile['programmeid'])));
-    echo html_writer::tag('p', 'Semester bill: ' . $money((int)$bill['amount'], (string)$bill['currency']));
-    echo html_writer::tag('p', 'Recorded credits: ' . $money((int)$summary['amount_paid'], (string)$bill['currency']));
-    echo html_writer::tag('p', 'Outstanding balance: ' . $money((int)$summary['balance'], (string)$bill['currency']));
-    echo html_writer::tag('p', 'Status: ' . s((string)$summary['status']));
-    echo html_writer::end_div();
-    echo html_writer::end_div();
+    if (!empty($bill['published'])) {
+        echo html_writer::start_div('card mb-4');
+        echo html_writer::start_div('card-body');
+        $programmename = $DB->get_field('local_btiportal_programme', 'name', ['id' => (int)$profile['programmeid']]);
+        echo html_writer::tag('p', 'Programme: ' . s((string)($programmename ?: $profile['programmeid'])));
+        echo html_writer::tag('p', 'Semester bill: ' . $money((int)$bill['amount'], (string)$bill['currency']));
+        echo html_writer::tag('p', 'Recorded credits: ' . $money((int)$summary['amount_paid'], (string)$bill['currency']));
+        echo html_writer::tag('p', 'Outstanding balance: ' . $money((int)$summary['balance'], (string)$bill['currency']));
+        echo html_writer::tag('p', 'Status: ' . s((string)$summary['status']));
+        echo html_writer::end_div();
+        echo html_writer::end_div();
+    }
 
-    if ($summary['status'] === 'Review') {
+    if (empty($bill['published'])) {
+        echo $OUTPUT->notification('There is no programme-wide fee schedule for this semester. Enter the verified total owed for this student to establish a student-specific bill. This will not change other students’ fees.', 'warning');
+        echo $OUTPUT->heading('Set a student-specific semester bill', 3);
+        echo html_writer::start_tag('form', ['method' => 'post', 'action' => $url->out(false), 'class' => 'card card-body mb-4']);
+        echo html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'sesskey', 'value' => sesskey()]);
+        echo html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'action', 'value' => 'set_manual_bill']);
+        echo html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'userid', 'value' => $userid]);
+        echo html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'academicyearid', 'value' => $yearid]);
+        echo html_writer::empty_tag('input', ['type' => 'hidden', 'name' => 'semesterid', 'value' => $semesterid]);
+        echo html_writer::start_div('row g-3');
+        echo html_writer::start_div('col-md-4');
+        echo html_writer::label('Total semester amount', 'fee-ledger-bill-amount');
+        echo html_writer::empty_tag('input', ['type' => 'number', 'step' => '0.01', 'min' => '0.01', 'required' => 'required', 'name' => 'amount', 'id' => 'fee-ledger-bill-amount', 'class' => 'form-control']);
+        echo html_writer::end_div();
+        echo html_writer::start_div('col-md-3');
+        echo html_writer::label('Currency', 'fee-ledger-bill-currency');
+        echo html_writer::select(['KES' => 'KES — Kenyan Shilling', 'USD' => 'USD — US Dollar'], 'currency', 'KES', false, ['id' => 'fee-ledger-bill-currency', 'class' => 'form-select']);
+        echo html_writer::end_div();
+        echo html_writer::start_div('col-md-3');
+        echo html_writer::label('Due date (optional)', 'fee-ledger-bill-due');
+        echo html_writer::empty_tag('input', ['type' => 'date', 'name' => 'duedate', 'id' => 'fee-ledger-bill-due', 'class' => 'form-control']);
+        echo html_writer::end_div();
+        echo html_writer::end_div();
+        echo html_writer::tag('button', 'Save student bill', ['type' => 'submit', 'class' => 'btn btn-primary mt-3']);
+        echo html_writer::end_tag('form');
+    } else if ($summary['status'] === 'Review') {
         echo $OUTPUT->notification('Existing payment history needs finance reconciliation. New ledger entries are disabled until reviewed.', 'warning');
     } else if ((int)$summary['balance'] > 0) {
         echo $OUTPUT->heading('Record an offline payment', 3);

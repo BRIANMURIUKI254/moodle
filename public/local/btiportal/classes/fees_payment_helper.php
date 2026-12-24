@@ -112,6 +112,13 @@ class fees_payment_helper {
 
         $fee = semester_fees_helper::compute_student_total($programmeid, $academicyearid, $semesterid);
         $row = student_semester_fees_helper::get_row($userid, $academicyearid, $semesterid);
+        if (empty($fee['published']) && $row && (string)$row->source === 'manual_bill'
+                && (int)$row->programmeid === $programmeid && (int)$row->amount > 0) {
+            $fee['amount'] = (int)$row->amount;
+            $fee['currency'] = strtoupper((string)$row->currency);
+            $fee['due_at'] = (int)$row->due_at;
+            $fee['published'] = true;
+        }
         $summary = semester_credit_helper::summary($userid, $programmeid, $academicyearid, $semesterid,
             (int)$fee['amount'], (string)$fee['currency'], $row);
         return [

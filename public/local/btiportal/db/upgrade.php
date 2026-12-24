@@ -4203,5 +4203,9 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         }
         upgrade_plugin_savepoint(true, 2026122404, 'local', 'btiportal');
     }
+    if ($oldversion < 2026122405) {
+        // Student-specific semester bills may be settled through the manual payment ledger.
+        upgrade_plugin_savepoint(true, 2026122405, 'local', 'btiportal');
+    }
     return true;
 }

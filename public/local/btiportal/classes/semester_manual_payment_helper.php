@@ -7,6 +7,84 @@ defined('MOODLE_INTERNAL') || die();
 class semester_manual_payment_helper {
     public const TABLE = 'local_btiportal_semester_payment';
 
+    /** Establish a per-student obligation when the programme has no published schedule. */
+    public static function set_manual_bill(
+        int $userid,
+        int $academicyearid,
+        int $semesterid,
+        int $amount,
+        string $currency,
+        int $dueat,
+        int $actorid
+    ): array {
+        global $DB;
+        if ($actorid <= 0 || !has_capability('local/btiportal:managestudentfees', \context_system::instance(), $actorid)) {
+            return self::error('You are not authorised to set student fee bills.');
+        }
+        $profile = student_profile_helper::get_by_userid($userid);
+        $currency = strtoupper(trim($currency));
+        if (!$profile || $userid <= 0 || $academicyearid <= 0 || $semesterid <= 0 || $amount <= 0
+                || !in_array($currency, ['KES', 'USD'], true) || $dueat < 0) {
+            return self::error('Select a student and semester, then enter a valid bill amount, currency, and due date.');
+        }
+        $semester = $DB->get_record('local_btiportal_semester', [
+            'id' => $semesterid, 'academicyearid' => $academicyearid,
+        ], 'id', IGNORE_MISSING);
+        if (!$semester) {
+            return self::error('The selected semester does not belong to the selected academic year.');
+        }
+        $programmeid = (int)$profile['programmeid'];
+        if (semester_fees_helper::has_published_schedule($programmeid, $academicyearid, $semesterid)) {
+            return self::error('A published programme fee schedule already exists for this semester. Use that bill instead.');
+        }
+        $row = student_semester_fees_helper::get_row($userid, $academicyearid, $semesterid);
+        if ($row && (string)$row->status === student_semester_fees_helper::STATUS_PAID) {
+            return self::error('This semester is already marked paid and cannot be replaced with a manual bill.');
+        }
+        if ($row && (int)$row->amount > 0 && (string)$row->source !== 'manual_bill') {
+            return self::error('A semester bill already exists for this student.');
+        }
+        $credits = self::credit($userid, $programmeid, $academicyearid, $semesterid);
+        if ($row && $credits > 0 && strtoupper((string)$row->currency) !== $currency) {
+            return self::error('The currency cannot change after payments have been recorded.');
+        }
+        if ($amount < $credits) {
+            return self::error('The manual bill cannot be lower than payments already recorded.');
+        }
+
+        $now = time();
+        if ($row) {
+            $row->programmeid = $programmeid;
+            $row->status = student_semester_fees_helper::STATUS_UNPAID;
+            $row->amount = $amount;
+            $row->currency = $currency;
+            $row->due_at = $dueat;
+            $row->source = 'manual_bill';
+            $row->reference = 'manual-bill';
+            $row->recordedby = $actorid;
+            $row->timemodified = $now;
+            $DB->update_record('local_btiportal_student_semester_fees', $row);
+        } else {
+            $DB->insert_record('local_btiportal_student_semester_fees', (object)[
+                'userid' => $userid,
+                'programmeid' => $programmeid,
+                'academicyearid' => $academicyearid,
+                'semesterid' => $semesterid,
+                'status' => student_semester_fees_helper::STATUS_UNPAID,
+                'amount' => $amount,
+                'currency' => $currency,
+                'due_at' => $dueat,
+                'paid_at' => 0,
+                'source' => 'manual_bill',
+                'reference' => 'manual-bill',
+                'recordedby' => $actorid,
+                'timecreated' => $now,
+                'timemodified' => $now,
+            ]);
+        }
+        return ['ok' => true];
+    }
+
     public static function table_exists(): bool {
         global $DB;
         return $DB->get_manager()->table_exists(self::TABLE);
@@ -55,11 +133,21 @@ class semester_manual_payment_helper {
 
         $programmeid = (int)$profile['programmeid'];
         $fee = semester_fees_helper::compute_student_total($programmeid, $yearid, $semesterid);
-        if (empty($fee['published']) || (int)$fee['amount'] <= 0) {
-            return self::error('No published fee schedule exists for this student’s programme and semester. Publish the semester fee schedule first.');
-        }
         $currency = strtoupper((string)($fee['currency'] ?: semester_fees_helper::DEFAULT_CURRENCY));
         $billrow = student_semester_fees_helper::get_row($userid, $yearid, $semesterid);
+        $manualbill = $billrow && (string)$billrow->source === 'manual_bill'
+            && (int)$billrow->programmeid === $programmeid && (int)$billrow->amount > 0;
+        if (empty($fee['published']) && !$manualbill) {
+            return self::error('Set a student-specific semester bill before recording payments.');
+        }
+        if (empty($fee['published']) && $manualbill) {
+            $fee['published'] = true;
+            $fee['amount'] = (int)$billrow->amount;
+            $fee['currency'] = (string)$billrow->currency;
+        }
+        if ((int)$fee['amount'] <= 0) {
+            return self::error('The semester bill must have a positive total.');
+        }
         if ($billrow && (int)$billrow->amount > 0) {
             $fee['amount'] = (int)$billrow->amount;
             $currency = strtoupper((string)($billrow->currency ?: $currency));
@@ -149,6 +237,15 @@ class semester_manual_payment_helper {
         if (!$payment) {
             return self::error('The original manual payment was not found.');
         }
+        $billrow = student_semester_fees_helper::get_row(
+            (int)$payment->userid,
+            (int)$payment->academicyearid,
+            (int)$payment->semesterid
+        );
+        if ($billrow && (string)$billrow->source === 'manual_bill'
+                && (string)$billrow->status === student_semester_fees_helper::STATUS_PAID) {
+            return self::error('This student bill is settled. Finance must review the payment history before reversing a payment.');
+        }
         if ($DB->record_exists(self::TABLE, ['eventtype' => 'reversal', 'relatedpaymentid' => $paymentid])) {
             return self::error('This payment has already been reversed.');
         }
@@ -184,7 +281,8 @@ class semester_manual_payment_helper {
         }
     }
 
-    public static function credit(int $userid, int $programmeid, int $academicyearid, int $semesterid): int {
+    public static function credit(int $userid, int $programmeid, int $academicyearid, int $semesterid,
+            ?string $currency = null): int {
         global $DB;
         if (!self::table_exists()) {
             return 0;
@@ -203,6 +301,9 @@ class semester_manual_payment_helper {
                     'relatedpaymentid' => (int)$payment->id,
                 ]);
                 if (!$reversed) {
+                    if ($currency !== null && strtoupper((string)$payment->currency) !== strtoupper($currency)) {
+                        throw new \DomainException('A manual payment requires currency reconciliation before billing.');
+                    }
                     $total += max(0, (int)$payment->amount);
                 }
             }
