@@ -1518,10 +1518,13 @@ class assessment_helper {
                     $item['options'][] = [
                         'id' => (int)$ansid,
                         'label' => (string)$ans->answer,
-                        'value' => (string)$ansid,
+                        // Single-choice questions submit the shuffled answer
+                        // position. Moodle's question engine does not expect
+                        // the answer record id here.
+                        'value' => (string)$key,
                         'fieldname' => $single ? $prefix . 'answer' : $prefix . $choicekey,
                         'selected' => $single
-                            ? ((string)$selected === (string)$ansid ? 1 : 0)
+                            ? ((string)$selected === (string)$key ? 1 : 0)
                             : ((int)$qa->get_last_qt_var($choicekey, 0) ? 1 : 0),
                     ];
                 }
