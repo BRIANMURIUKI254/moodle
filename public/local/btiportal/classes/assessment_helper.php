@@ -1714,7 +1714,8 @@ class assessment_helper {
             throw new \moodle_exception('nopermissions', 'error', '', 'assessments must be managed in an intake offering course');
         }
         $offering = intake_offering_helper::get_for_course($courseid);
-        if (!$offering) {
+        $shortcourseintake = short_course_run_helper::intake_for_course($courseid);
+        if (!$offering && !$shortcourseintake) {
             throw new \moodle_exception('nopermissions', 'error', '', 'assessment is not linked to an intake offering');
         }
         $context = \context_course::instance($courseid);
@@ -1735,6 +1736,16 @@ class assessment_helper {
             }
             throw new \moodle_exception('nopermissions', 'error', '', 'manage intake offering assessment');
         }
+
+        if ($shortcourseintake
+                && lecturer_teaching_helper::user_teaches_short_course($userid, $courseid)
+                && (has_capability('moodle/course:manageactivities', $context)
+                    || has_capability('mod/quiz:manage', $context)
+                    || has_capability('mod/quiz:addinstance', $context)
+                    || has_capability('mod/assign:addinstance', $context))) {
+            return;
+        }
+        throw new \moodle_exception('nopermissions', 'error', '', 'manage assigned short-course assessment');
     }
 
     protected static function question_id_for_slot(int $slotid, int $cmid): int {
