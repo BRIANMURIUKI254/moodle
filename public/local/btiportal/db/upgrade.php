@@ -7,6 +7,7 @@ defined('MOODLE_INTERNAL') || die();
  */
 function xmldb_local_btiportal_upgrade($oldversion) {
     global $DB, $CFG;
+    $dbman = $DB->get_manager();
 
     if ($oldversion < 2026071601) {
         $fn = 'local_btiportal_authorize_portal_user';
@@ -4173,7 +4174,7 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         // programme-level awards and curriculum unit ids; no schema change.
         upgrade_plugin_savepoint(true, 2026122401, 'local', 'btiportal');
     }
-    if ($oldversion < 2026122403) {
+    if ($oldversion < 2026122404) {
         // Immutable manual semester payment and reversal ledger for finance staff.
         $table = new xmldb_table('local_btiportal_semester_payment');
         if (!$dbman->table_exists($table)) {
@@ -4200,7 +4201,7 @@ function xmldb_local_btiportal_upgrade($oldversion) {
             $table->add_index('semester_payment_related_ix', XMLDB_INDEX_NOTUNIQUE, ['relatedpaymentid']);
             $dbman->create_table($table);
         }
-        upgrade_plugin_savepoint(true, 2026122403, 'local', 'btiportal');
+        upgrade_plugin_savepoint(true, 2026122404, 'local', 'btiportal');
     }
     return true;
 }
