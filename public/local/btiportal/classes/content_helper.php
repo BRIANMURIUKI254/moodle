@@ -22,6 +22,18 @@ class content_helper {
             return true;
         }
 
+        // Portal administrators manage academic course offerings from the
+        // admin UI without necessarily being enrolled in each Moodle course.
+        // Give the existing system-level academic management capability the
+        // same course-content access used by course teachers.
+        if (has_capability(
+            'local/btiportal:manageacademic',
+            \context_system::instance(),
+            $userid
+        )) {
+            return true;
+        }
+
         if (has_capability('moodle/course:update', $context, $userid)
             || has_capability('moodle/calendar:manageentries', $context, $userid)
             || has_capability('moodle/course:manageactivities', $context, $userid)
