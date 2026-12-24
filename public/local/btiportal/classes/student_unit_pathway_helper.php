@@ -34,25 +34,45 @@ class student_unit_pathway_helper {
         // Intake curriculum overrides are valid placement for semester-based
         // students even when the legacy profile curriculum field is empty.
         $curriculumid = student_intake_helper::effective_curriculum_id($profile);
+        // Older student profiles may not have had curriculumid persisted. Use
+        // the same programme default as admissions so their curriculum remains
+        // visible instead of returning an empty pathway.
+        if ($curriculumid <= 0) {
+            $programmeid = (int)($profile['programmeid'] ?? 0);
+            if ($programmeid > 0 && !short_course_run_helper::is_short_programme($programmeid)) {
+                $curriculumid = self::default_curriculum_id($programmeid);
+            }
+        }
         if ($curriculumid <= 0) {
             return $empty;
         }
         $profile['curriculumid'] = $curriculumid;
-        $period = academic_period_resolver::for_student($userid);
-        if (empty($period['ready'])) {
-            return $empty;
-        }
-        $yearnumber = (int)$period['yearofstudy'];
-        $semesternumber = (int)$period['semestersequence'];
         global $DB;
 
         $tree = curriculum_delivery_helper::get_curriculum_delivery($curriculumid);
         if (empty($tree['ok']) || empty($tree['record']['years'])) {
-            return array_merge($empty, [
-                'currentyear' => $yearnumber,
-                'currentsemester' => $semesternumber,
-            ]);
+            return $empty;
         }
+
+        $period = academic_period_resolver::for_student($userid);
+        if (empty($period['ready'])) {
+            // Curriculum visibility must not depend on an intake period being
+            // configured. Without a resolved period we cannot label units as
+            // current or studied, so expose all curriculum units as upcoming.
+            $upcoming = [];
+            foreach ($tree['record']['years'] as $year) {
+                $yn = (int)($year['yearnumber'] ?? 0);
+                foreach ($year['semesters'] ?? [] as $sem) {
+                    $sn = (int)($sem['semesternumber'] ?? 0);
+                    foreach ($sem['courseunits'] ?? [] as $unit) {
+                        $upcoming[] = self::format_unit($unit, $yn, $sn, $year, $sem);
+                    }
+                }
+            }
+            return array_merge($empty, ['upcoming' => $upcoming]);
+        }
+        $yearnumber = (int)$period['yearofstudy'];
+        $semesternumber = (int)$period['semestersequence'];
 
         $current = [];
         $studied = [];
@@ -83,6 +103,26 @@ class student_unit_pathway_helper {
             'currentyear' => $yearnumber,
             'currentsemester' => $semesternumber,
         ];
+    }
+
+    private static function default_curriculum_id(int $programmeid): int {
+        global $DB;
+        if ($programmeid <= 0) {
+            return 0;
+        }
+        $curricula = $DB->get_records(
+            'local_btiportal_curriculum',
+            ['programmeid' => $programmeid, 'status' => 'active'],
+            'id DESC',
+            'id',
+            0,
+            1
+        );
+        if ($curricula) {
+            return (int)reset($curricula)->id;
+        }
+        $any = $DB->get_records('local_btiportal_curriculum', ['programmeid' => $programmeid], 'id DESC', 'id', 0, 1);
+        return $any ? (int)reset($any)->id : 0;
     }
 
     /**
