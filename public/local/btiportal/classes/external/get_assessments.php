@@ -30,7 +30,11 @@ class get_assessments extends external_api {
         fees_gate_helper::require_cleared((int)$USER->id);
         $params = self::validate_parameters(self::execute_parameters(), ['courseids' => $courseids]);
         $ids = array_values(array_unique(array_map('intval', $params['courseids'])));
+        $allowedids = [];
         foreach ($ids as $courseid) {
+            if ($courseid <= 1) {
+                continue;
+            }
             $context = \context_course::instance($courseid, IGNORE_MISSING);
             if (!$context) {
                 continue;
@@ -43,11 +47,21 @@ class get_assessments extends external_api {
                 );
             $entitled = student_assessment_entitlement_helper::is_entitled((int)$USER->id, (int)$courseid);
 
-            if (!$hasProgrammeAssignment && !$entitled) {
-                self::validate_context($context);
+            // The student portal can submit pathway course IDs that are not
+            // currently enrolled or entitled (for example, future curriculum
+            // units). This is a list endpoint: ignore those IDs and return only
+            // courses the current user may access instead of failing the whole
+            // response with require_loginerror.
+            $canviewcourse = $hasProgrammeAssignment
+                || $entitled
+                || is_siteadmin((int)$USER->id)
+                || is_enrolled($context, (int)$USER->id, '', true)
+                || has_capability('moodle/course:view', $context, (int)$USER->id);
+            if ($canviewcourse) {
+                $allowedids[] = $courseid;
             }
         }
-        return ['assessments' => assessment_helper::list_for_courses($ids, (int)$USER->id)];
+        return ['assessments' => assessment_helper::list_for_courses($allowedids, (int)$USER->id)];
     }
 
     public static function assessment_structure(): external_single_structure {
