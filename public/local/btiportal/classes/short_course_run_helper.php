@@ -23,6 +23,26 @@ class short_course_run_helper {
         return $intake && self::is_short_programme((int)$intake['programmeid']) ? $intake : null;
     }
 
+    /** Whether a student belongs to the exact intake behind a short-course run. */
+    public static function student_belongs_to_course(int $userid, int $courseid): bool {
+        global $DB;
+        $intake = self::intake_for_course($courseid);
+        if ($userid <= 0 || !$intake) {
+            return false;
+        }
+
+        $moodlecohortid = (int)($intake['moodlecohortid'] ?? 0);
+        if ($moodlecohortid > 0 && $DB->record_exists('cohort_members', [
+            'cohortid' => $moodlecohortid,
+            'userid' => $userid,
+        ])) {
+            return true;
+        }
+
+        $profile = student_profile_helper::get_by_userid($userid);
+        return (int)($profile['programmecohortid'] ?? 0) === (int)$intake['id'];
+    }
+
     public static function is_short_programme(int $programmeid): bool {
         return programme_helper::delivery_model($programmeid) === 'short_course';
     }
