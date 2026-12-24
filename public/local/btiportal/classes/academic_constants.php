@@ -41,7 +41,7 @@ class academic_constants {
 
     public const DEPARTMENT_STATUSES = ['active', 'inactive', 'archived'];
 
-    public const AWARD_TYPES = ['certificate', 'diploma', 'bachelor', 'master', 'doctorate', 'other'];
+    public const AWARD_TYPES = ['certificate', 'professional', 'diploma', 'bachelor', 'master', 'doctorate', 'other'];
 
     public const DURATION_UNITS = ['years', 'semesters', 'months', 'weeks'];
 
