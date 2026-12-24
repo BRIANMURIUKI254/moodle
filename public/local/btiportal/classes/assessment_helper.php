@@ -148,10 +148,9 @@ class assessment_helper {
 
         global $USER;
         $lockkey = 'final-' . hash('sha256', serialize([
-            (int)$USER->id,
             $courseid,
             $unitid,
-            trim($name),
+            $unitid > 0 ? 'unit-offering' : trim($name),
         ]));
         $lockfactory = \core\lock\lock_config::get_lock_factory('local_btiportal');
         $lock = $lockfactory->get_lock($lockkey, 10);
@@ -217,10 +216,7 @@ class assessment_helper {
             throw new \invalid_parameter_exception('Use the assignment endpoint for assignment type');
         }
         $isfinal = $assessmenttype === self::TYPE_FINAL;
-        if ($isfinal && $unitid !== 0) {
-            throw new \invalid_parameter_exception('Final exams must not be associated with a course unit');
-        }
-        if (!$isfinal && $unitid <= 0) {
+        if ($unitid < 0 || (!$isfinal && $unitid === 0)) {
             throw new \invalid_parameter_exception('A course unit is required for this assessment type');
         }
         if ($maxwarnings < 0) {
@@ -231,7 +227,7 @@ class assessment_helper {
         }
 
         $course = get_course($courseid);
-        $section = $isfinal
+        $section = $isfinal && $unitid === 0
             ? $DB->get_record('course_sections', [
                 'course' => $courseid,
                 'section' => 0,
@@ -316,7 +312,7 @@ class assessment_helper {
                 $meta = $DB->get_record('local_btiportal_assessment_meta', ['cmid' => $existing->cmid]);
                 if (!$meta
                     || strtolower(trim((string)$meta->assessmenttype)) !== self::TYPE_FINAL
-                    || (int)$meta->unitid !== 0
+                    || (int)$meta->unitid !== $unitid
                     || (int)$meta->courseid !== $courseid
                     || strtolower(trim((string)$meta->module)) !== self::MODULE_QUIZ
                     || (int)$meta->instanceid !== (int)$existing->quizid
@@ -324,7 +320,7 @@ class assessment_helper {
                     self::save_meta(
                         (int)$existing->cmid,
                         $courseid,
-                        0,
+                        $unitid,
                         self::MODULE_QUIZ,
                         (int)$existing->quizid,
                         self::TYPE_FINAL,
@@ -335,9 +331,12 @@ class assessment_helper {
                     );
                     $meta = $DB->get_record('local_btiportal_assessment_meta', ['cmid' => $existing->cmid]);
                 }
+                if ($unitid > 0 && !empty($existing->gradeitemid)) {
+                    gradebook_helper::map_grade_item($courseid, $unitid, (int)$existing->gradeitemid);
+                }
                 return [
                     'courseid' => $courseid,
-                    'unitid' => 0,
+                    'unitid' => $unitid,
                     'quizid' => (int)$existing->quizid,
                     'cmid' => (int)$existing->cmid,
                     'name' => (string)$existing->name,
@@ -345,7 +344,7 @@ class assessment_helper {
                     'gradeitemid' => (int)($existing->gradeitemid ?? 0),
                     'grademax' => (float)$existing->grademax,
                     'passmark' => (float)$meta->passmark,
-                    'mapped' => false,
+                    'mapped' => $unitid > 0,
                     'assessmenttype' => self::TYPE_FINAL,
                     'questioncount' => (int)$DB->count_records('quiz_slots', ['quizid' => $existing->quizid]),
                     'timeopen' => (int)$existing->timeopen,
@@ -356,6 +355,25 @@ class assessment_helper {
                     'maxwarnings' => (int)$meta->maxwarnings,
                     'warningaction' => (string)$meta->warningaction,
                 ];
+            }
+
+            if ($unitid > 0) {
+                $existingunitfinal = $DB->get_record_sql(
+                    "SELECT am.cmid
+                       FROM {local_btiportal_assessment_meta} am
+                       JOIN {course_modules} cm ON cm.id = am.cmid AND cm.course = am.courseid
+                       JOIN {modules} m ON m.id = cm.module AND m.name = 'quiz'
+                       JOIN {quiz} q ON q.id = cm.instance AND q.id = am.instanceid
+                      WHERE am.courseid = :courseid AND am.unitid = :unitid
+                        AND am.module = 'quiz' AND am.assessmenttype = 'final'",
+                    ['courseid' => $courseid, 'unitid' => $unitid],
+                    IGNORE_MULTIPLE
+                );
+                if ($existingunitfinal) {
+                    throw new \invalid_parameter_exception(
+                        'A Final Exam already exists for this Course Unit offering. Open the existing Final Exam to manage it.'
+                    );
+                }
             }
         }
 
@@ -482,7 +500,7 @@ class assessment_helper {
         }
         $gradeitemid = $gi ? (int)$gi->id : 0;
         $mapped = false;
-        if ($gradeitemid > 0 && !$isfinal) {
+        if ($gradeitemid > 0 && $unitid > 0) {
             gradebook_helper::map_grade_item($courseid, $unitid, $gradeitemid);
             $mapped = true;
         }
@@ -754,9 +772,6 @@ class assessment_helper {
         global $DB;
         $assessmenttype = self::normalize_type($assessmenttype);
         $warningaction = self::normalize_action($warningaction);
-        if ($module === self::MODULE_QUIZ && $assessmenttype === self::TYPE_FINAL) {
-            $unitid = 0;
-        }
         $offering = intake_offering_helper::get_for_course($courseid);
         $now = time();
         $existing = $DB->get_record('local_btiportal_assessment_meta', ['cmid' => $cmid]);
@@ -1091,9 +1106,9 @@ class assessment_helper {
             'offeringid' => $meta && isset($meta->offeringid) && (int)$meta->offeringid > 0
                 ? (int)$meta->offeringid
                 : ($offering ? (int)$offering->id : 0),
-            'unitid' => $module === self::MODULE_QUIZ && $assessmenttype === self::TYPE_FINAL
-                ? 0
-                : (int)$cm->section,
+            'unitid' => $meta && (int)$meta->unitid > 0
+                ? (int)$meta->unitid
+                : ($module === self::MODULE_QUIZ && $assessmenttype === self::TYPE_FINAL ? 0 : (int)$cm->section),
             'module' => $module,
             'instanceid' => $instanceid,
             'name' => (string)$cm->name,

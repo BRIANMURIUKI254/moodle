@@ -118,25 +118,26 @@ class create_quiz_assessment extends external_api {
         }
         self::validate_context($context);
         if ($assessmenttype === assessment_helper::TYPE_FINAL) {
-            if ((int)$params['unitid'] !== 0) {
-                throw new \invalid_parameter_exception('Final exams must not be associated with a course unit');
-            }
-            try {
-                lecturer_teaching_helper::require_moodle_course_teacher((int)$USER->id, $courseid);
-            } catch (\moodle_exception $exception) {
-                error_log(sprintf(
-                    '[local_btiportal] Final Exam denied: teacher is not assigned to Moodle course; user=%d course=%d',
+            $unitid = (int)$params['unitid'];
+            if ($unitid > 0) {
+                // A unit Final Exam is scoped to the exact offering the
+                // lecturer selected, just like other unit assessments.
+                gradebook_helper::require_unit_teacher((int)$USER->id, $courseid, $unitid);
+                lecturer_teaching_helper::ensure_editing_teacher_for_assigned_course(
                     (int)$USER->id,
                     $courseid
-                ));
-                throw $exception;
+                );
+            } else {
+                // Keep the legacy programme-container Final Exam path for
+                // already configured course-level finals.
+                lecturer_teaching_helper::require_moodle_course_teacher((int)$USER->id, $courseid);
             }
             error_log(sprintf(
-                '[local_btiportal] Final Exam authorization probe: outcome=authorized user=%d course=%d unit=%d helper=%s',
+                '[local_btiportal] Final Exam authorization probe: outcome=authorized user=%d course=%d unit=%d scope=%s',
                 (int)$USER->id,
                 $courseid,
                 (int)$params['unitid'],
-                'lecturer_teaching_helper::user_teaches_moodle_course'
+                $unitid > 0 ? 'assigned_unit_offering' : 'programme_course'
             ));
         } else {
             if ((int)$params['unitid'] <= 0) {

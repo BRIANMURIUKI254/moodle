@@ -334,12 +334,25 @@ class student_gradebook_helper {
 
             $type = assessment_helper::normalize_type($storedtype);
             if ($type === assessment_helper::TYPE_FINAL) {
-                if ((int)$metadata->unitid !== 0) {
+                $finalunitid = (int)$metadata->unitid;
+                if ($finalunitid === 0) {
+                    return [
+                        'unitid' => 0,
+                        'unitname' => '',
+                        'type' => 'final_exam',
+                        'isfinalexam' => true,
+                        'assessmentdate' => (int)$quiz->timeclose,
+                    ];
+                }
+                $mappedunits = $unitmappings[$gradeitemid] ?? [];
+                if ($finalunitid <= 0 || $finalunitid !== $sectionid
+                        || count($mappedunits) !== 1 || $mappedunits[0] !== $finalunitid) {
                     return null;
                 }
+                $section = $DB->get_record('course_sections', ['id' => $finalunitid, 'course' => $courseid], '*', IGNORE_MISSING);
                 return [
-                    'unitid' => 0,
-                    'unitname' => '',
+                    'unitid' => $finalunitid,
+                    'unitname' => $section ? trim((string)$section->name) : '',
                     'type' => 'final_exam',
                     'isfinalexam' => true,
                     'assessmentdate' => (int)$quiz->timeclose,

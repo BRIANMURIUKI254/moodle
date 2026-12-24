@@ -507,10 +507,8 @@ class quiz_grading_helper {
             if (!$hasmetadata) {
                 return null;
             }
-            if ((int)$record->metaunitid !== 0) {
-                return null;
-            }
-            return ['assessmenttype' => $assessmenttype, 'unitid' => 0];
+            $unitid = (int)$record->metaunitid;
+            return $unitid >= 0 ? ['assessmenttype' => $assessmenttype, 'unitid' => $unitid] : null;
         }
 
         $unitid = $hasmetadata
