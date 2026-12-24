@@ -372,9 +372,20 @@ class timetable_helper {
         $params = ['lecturerid' => $lecturerid];
         $where = "status <> 'archived' AND lecturerid = :lecturerid
                   AND (offeringid > 0 OR (courseunitid = 0 AND moodlecourseid > 1))";
-        foreach (['courseunitid', 'moodlecourseid', 'academicyearid', 'semesterid'] as $key) {
+        foreach (['courseunitid', 'moodlecourseid'] as $key) {
             if (!empty($filters[$key])) {
                 $where .= " AND {$key} = :{$key}";
+                $params[$key] = (int)$filters[$key];
+            }
+        }
+        // Short-course sessions belong to an intake run rather than an
+        // academic year/semester. Keep those published run sessions visible
+        // while a lecturer filters their semester timetable; the post-filter
+        // below still verifies that the row maps to a real short-course run.
+        foreach (['academicyearid', 'semesterid'] as $key) {
+            if (!empty($filters[$key])) {
+                $where .= " AND ({$key} = :{$key} OR (academicyearid = 0 AND semesterid = 0
+                            AND courseunitid = 0 AND offeringid = 0))";
                 $params[$key] = (int)$filters[$key];
             }
         }

@@ -76,7 +76,40 @@ class content_helper {
         if (is_enrolled($context, $userid, '', true)) {
             return true;
         }
-        return self::user_can_manage_course($userid, $courseid);
+        if (self::user_can_manage_course($userid, $courseid)) {
+            return true;
+        }
+        return self::user_is_assigned_short_course_student($userid, $courseid);
+    }
+
+    /**
+     * A short-course learner may read portal resources for their own provisioned
+     * intake run even when Moodle enrollment currently exists only on the
+     * programme course used during admission.
+     */
+    public static function user_is_assigned_short_course_student(int $userid, int $courseid): bool {
+        if ($userid <= 0 || $courseid <= 1) {
+            return false;
+        }
+
+        $profile = student_profile_helper::get_by_userid($userid);
+        if (!$profile
+            || strtolower(trim((string)($profile['status'] ?? ''))) !== 'active'
+            || !student_assessment_entitlement_helper::admission_status_allows_assessments(
+                (string)($profile['admissionstatus'] ?? '')
+            )
+            || strtolower(trim((string)($profile['academicstatus'] ?? ''))) !== 'active'
+        ) {
+            return false;
+        }
+
+        $runintakeid = student_intake_helper::resolve_programme_cohort_id($userid, $profile);
+        if ($runintakeid <= 0) {
+            return false;
+        }
+
+        $run = short_course_run_helper::intake_for_course($courseid);
+        return $run !== null && (int)$run['id'] === $runintakeid;
     }
 
     /**
