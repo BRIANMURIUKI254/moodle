@@ -939,7 +939,7 @@ class assessment_helper {
         );
         if (!$profile
             || strtolower(trim((string)$profile->status)) !== 'active'
-            || strtolower(trim((string)$profile->admissionstatus)) !== 'active'
+            || !student_assessment_entitlement_helper::admission_status_allows_assessments((string)$profile->admissionstatus)
             || strtolower(trim((string)$profile->academicstatus)) !== 'active'
             || (int)$profile->programmeid <= 0
         ) {
@@ -981,7 +981,7 @@ class assessment_helper {
         );
         if (!$profile
             || strtolower(trim((string)$profile->status)) !== 'active'
-            || strtolower(trim((string)$profile->admissionstatus)) !== 'active'
+            || !student_assessment_entitlement_helper::admission_status_allows_assessments((string)$profile->admissionstatus)
             || strtolower(trim((string)$profile->academicstatus)) !== 'active'
             || (int)$profile->programmeid <= 0
         ) {

@@ -21,6 +21,11 @@ class student_assessment_entitlement_helper {
     public const KIND_RESIT = 'resit_or_carryover';
     public const KIND_NEITHER = 'neither';
 
+    /** An admitted learner may access course delivery once their profile is active. */
+    public static function admission_status_allows_assessments(string $status): bool {
+        return in_array(strtolower(trim($status)), ['admitted', 'active'], true);
+    }
+
     /**
      * @return array{
      *   userid:int,
@@ -54,7 +59,7 @@ class student_assessment_entitlement_helper {
         $profile = student_profile_helper::get_by_userid($userid);
         if (!$profile
             || strtolower(trim((string)($profile['status'] ?? ''))) !== 'active'
-            || strtolower(trim((string)($profile['admissionstatus'] ?? ''))) !== 'active'
+            || !self::admission_status_allows_assessments((string)($profile['admissionstatus'] ?? ''))
             || strtolower(trim((string)($profile['academicstatus'] ?? ''))) !== 'active'
             || (int)($profile['programmeid'] ?? 0) <= 0
         ) {
