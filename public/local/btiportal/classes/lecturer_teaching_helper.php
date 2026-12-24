@@ -591,6 +591,13 @@ class lecturer_teaching_helper {
             return false;
         }
 
+        // Short-course assignments are represented by a published timetable
+        // session tied to the exact short-course run, rather than an intake
+        // offering/course-unit teacher row.
+        if (self::user_teaches_short_course($userid, $courseid)) {
+            return true;
+        }
+
         $offering = intake_offering_helper::get_for_course($courseid);
         if ($offering) {
             return $DB->record_exists('local_btiportal_course_unit_teacher', [
@@ -608,8 +615,10 @@ class lecturer_teaching_helper {
      * @throws \moodle_exception
      */
     public static function require_moodle_course_teacher(int $userid, int $courseid): void {
-        $offering = intake_offering_helper::get_for_course($courseid);
-        if (!$offering || intake_offering_helper::is_master_course($courseid)) {
+        global $DB;
+        if ($courseid <= SITEID
+                || !$DB->record_exists('course', ['id' => $courseid])
+                || intake_offering_helper::is_master_course($courseid)) {
             throw new \moodle_exception('notcourseteacher', 'local_btiportal');
         }
         if (is_siteadmin($userid)) {
