@@ -479,7 +479,7 @@ class lecturer_teaching_helper {
     }
 
     /**
-     * List visible Moodle programme courses for programmes where the lecturer
+     * List Moodle programme courses for programmes where the lecturer
      * has at least one active BTI Course Unit teaching assignment.
      *
      * Programme mapping uses local_btiportal_programme.containercourseid.
@@ -511,7 +511,6 @@ class lecturer_teaching_helper {
                    AND cu.programmeid > 0
                    AND p.status = 'active'
                    AND c.id > 1
-                   AND c.visible = 1
               ORDER BY p.name ASC, p.code ASC";
 
         $rows = $DB->get_records_sql($sql, ['userid' => $userid], 0,
@@ -560,8 +559,7 @@ class lecturer_teaching_helper {
                 AND cu.programmeid > 0
                 AND p.status = 'active'
                 AND c.id = :courseid
-                AND c.id > 1
-                AND c.visible = 1",
+                AND c.id > 1",
             ['userid' => $userid, 'courseid' => $courseid]
         );
     }

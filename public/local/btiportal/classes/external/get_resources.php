@@ -10,6 +10,7 @@ use core_external\external_single_structure;
 use core_external\external_value;
 use local_btiportal\content_helper;
 use local_btiportal\fees_gate_helper;
+use local_btiportal\student_assessment_entitlement_helper;
 
 class get_resources extends external_api {
     public static function execute_parameters(): external_function_parameters {
@@ -31,6 +32,16 @@ class get_resources extends external_api {
             throw new \moodle_exception('noguest');
         }
         fees_gate_helper::require_cleared((int)$USER->id);
+
+        // The client may request resources for one course card, while a
+        // semester programme card is backed by several unit offerings. Expand
+        // to this student's entitled courses, then keep the enrolment check
+        // below as the final access guard.
+        $entitlement = student_assessment_entitlement_helper::for_user((int)$USER->id);
+        $courseids = array_values(array_unique(array_merge(
+            array_map('intval', $courseids),
+            array_map('intval', array_keys($entitlement['courses'] ?? []))
+        )));
 
         $allowed = [];
         foreach ($courseids as $courseid) {

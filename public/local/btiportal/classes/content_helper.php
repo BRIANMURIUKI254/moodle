@@ -51,6 +51,17 @@ class content_helper {
             'local_btiportal_unit',
             'courseid = ? AND teacheruserid = ?',
             [$courseid, $userid]
+        ) || $DB->record_exists_sql(
+            "SELECT 1
+               FROM {local_btiportal_course_unit_teacher} t
+               JOIN {local_btiportal_intake_offering} o ON o.id = t.offeringid
+               JOIN {local_btiportal_course_unit} cu ON cu.id = t.courseunitid
+              WHERE t.userid = :userid
+                AND t.status = 'active'
+                AND cu.status = 'active'
+                AND o.status = 'active'
+                AND o.moodlecourseid = :courseid",
+            ['userid' => $userid, 'courseid' => $courseid]
         );
     }
 
