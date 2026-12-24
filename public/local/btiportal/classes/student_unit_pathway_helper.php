@@ -55,24 +55,41 @@ class student_unit_pathway_helper {
         }
 
         $period = academic_period_resolver::for_student($userid);
+        $yearnumber = (int)($period['yearofstudy'] ?? 0);
+        $semesternumber = (int)($period['semestersequence'] ?? 0);
         if (empty($period['ready'])) {
-            // Curriculum visibility must not depend on an intake period being
-            // configured. Without a resolved period we cannot label units as
-            // current or studied, so expose all curriculum units as upcoming.
-            $upcoming = [];
-            foreach ($tree['record']['years'] as $year) {
-                $yn = (int)($year['yearnumber'] ?? 0);
-                foreach ($year['semesters'] ?? [] as $sem) {
-                    $sn = (int)($sem['semesternumber'] ?? 0);
-                    foreach ($sem['courseunits'] ?? [] as $unit) {
-                        $upcoming[] = self::format_unit($unit, $yn, $sn, $year, $sem);
+            // An institutional period may be missing while the student's
+            // curriculum placement already specifies Year and Semester.
+            // Use that placement for assessment entitlement and progress.
+            $placementyear = $DB->get_record('local_btiportal_curriculum_year', [
+                'id' => (int)($profile['curriculumyearid'] ?? 0),
+                'curriculumid' => $curriculumid,
+            ], 'id,yearnumber', IGNORE_MISSING);
+            $placementsemester = $placementyear
+                ? $DB->get_record('local_btiportal_curriculum_semester', [
+                    'id' => (int)($profile['curriculumsemesterid'] ?? 0),
+                    'curriculumyearid' => (int)$placementyear->id,
+                ], 'id,semesternumber', IGNORE_MISSING)
+                : false;
+            if ($placementyear && $placementsemester) {
+                $yearnumber = (int)$placementyear->yearnumber;
+                $semesternumber = (int)$placementsemester->semesternumber;
+            } else {
+                // Keep curriculum visibility even when neither calendar nor
+                // curriculum placement identifies the student's current term.
+                $upcoming = [];
+                foreach ($tree['record']['years'] as $year) {
+                    $yn = (int)($year['yearnumber'] ?? 0);
+                    foreach ($year['semesters'] ?? [] as $sem) {
+                        $sn = (int)($sem['semesternumber'] ?? 0);
+                        foreach ($sem['courseunits'] ?? [] as $unit) {
+                            $upcoming[] = self::format_unit($unit, $yn, $sn, $year, $sem);
+                        }
                     }
                 }
+                return array_merge($empty, ['upcoming' => $upcoming]);
             }
-            return array_merge($empty, ['upcoming' => $upcoming]);
         }
-        $yearnumber = (int)$period['yearofstudy'];
-        $semesternumber = (int)$period['semestersequence'];
 
         $current = [];
         $studied = [];
