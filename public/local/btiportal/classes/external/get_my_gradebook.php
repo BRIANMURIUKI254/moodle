@@ -35,6 +35,7 @@ class get_my_gradebook extends external_api {
             'grades' => new external_multiple_structure(new external_single_structure([
                 'courseid' => new external_value(PARAM_INT, 'Moodle course id'),
                 'coursename' => new external_value(PARAM_TEXT, 'Moodle course name'),
+                'courseunitid' => new external_value(PARAM_INT, 'BTI curriculum course unit id', VALUE_OPTIONAL),
                 'unitid' => new external_value(PARAM_INT, 'BTI course section id; zero for a course-level Final Exam'),
                 'unitname' => new external_value(PARAM_TEXT, 'Course unit name; empty for a Final Exam'),
                 'assessmentid' => new external_value(PARAM_INT, 'Moodle activity instance id'),

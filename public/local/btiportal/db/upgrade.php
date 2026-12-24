@@ -4168,5 +4168,10 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         \local_btiportal\curriculum_unit_helper::migrate_from_course_units();
         upgrade_plugin_savepoint(true, 2026122400, 'local', 'btiportal');
     }
+    if ($oldversion < 2026122401) {
+        // Certificate issuance and student gradebook responses now include
+        // programme-level awards and curriculum unit ids; no schema change.
+        upgrade_plugin_savepoint(true, 2026122401, 'local', 'btiportal');
+    }
     return true;
 }

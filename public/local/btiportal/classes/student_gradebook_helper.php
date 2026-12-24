@@ -174,6 +174,7 @@ class student_gradebook_helper {
                 $row = [
                     'courseid' => $courseid,
                     'coursename' => (string)$course->fullname,
+                    'courseunitid' => $offering ? (int)$offering->courseunitid : 0,
                     'unitid' => $assessment['unitid'],
                     'unitname' => $assessment['unitname'],
                     'assessmentid' => $iteminstance,

@@ -652,8 +652,8 @@ class content_helper {
     }
 
     /**
-     * Issue (or return existing) Moodle-stored PDF certificate when the average
-     * across submitted, graded assessments (including final exams) is at least 60 percent.
+     * Issue a short-course certificate from its run average, or one semester
+     * programme certificate after all required published Final Exam marks average at least 60%.
      *
      * @param string $portalbaseurl Portal origin used in certificate QR (e.g. https://portal.example.com)
      * @param bool $force Skip the assessment average check (admin reissue / CLI).
@@ -664,26 +664,45 @@ class content_helper {
         if ($courseid <= 1) {
             return null;
         }
+        $profile = student_profile_helper::get_by_userid($userid);
+        if (!$profile || empty($profile['programmeid']) || empty($profile['programmecohortid'])) {
+            throw new \moodle_exception('nopermissions', 'error', '', 'issue certificate without an active programme intake');
+        }
+
         $offering = intake_offering_helper::get_for_course($courseid);
-        if (!$offering) {
-            throw new \moodle_exception('nopermissions', 'error', '', 'certificate requires an intake offering course');
-        }
-        if (intake_offering_helper::is_master_course($courseid)) {
-            throw new \moodle_exception('nopermissions', 'error', '', 'certificates must be issued from an intake offering course');
-        }
-        if ($offering) {
-            $profile = student_profile_helper::get_by_userid($userid);
-            if ((int)($profile['programmecohortid'] ?? 0) !== (int)$offering->programmecohortid) {
-                throw new \moodle_exception('nopermissions', 'error', '', 'issue certificate for another intake');
+        $shortintake = short_course_run_helper::intake_for_course($courseid);
+        $certificatecourse = null;
+        $programmecompletion = null;
+        if ($shortintake) {
+            if ((int)$profile['programmecohortid'] !== (int)$shortintake['id']) {
+                throw new \moodle_exception('nopermissions', 'error', '', 'issue certificate for another short-course intake');
             }
-        }
-        if (!self::user_can_view_course($userid, $courseid) && !is_siteadmin($userid)) {
-            throw new \moodle_exception('nopermissions', 'error', '', 'issue certificate');
+            if (!self::user_can_view_course($userid, $courseid) && !is_siteadmin($userid)) {
+                throw new \moodle_exception('nopermissions', 'error', '', 'issue certificate');
+            }
+            $certificatecourse = $DB->get_record('course', ['id' => $courseid], 'id,shortname,fullname', MUST_EXIST);
+        } else {
+            // Semester-based learners receive one programme certificate. A unit
+            // offering or master unit course must never issue a programme award.
+            $programmeid = (int)$profile['programmeid'];
+            if (short_course_run_helper::is_short_programme($programmeid)) {
+                throw new \moodle_exception('nopermissions', 'error', '', 'short-course certificate must use its own run');
+            }
+            $containercourseid = programme_container_helper::get_container_courseid($programmeid);
+            if ($containercourseid <= 1 || $courseid !== $containercourseid || $offering
+                    || intake_offering_helper::is_master_course($courseid)) {
+                throw new \moodle_exception('nopermissions', 'error', '', 'programme certificate must use the mapped programme course');
+            }
+            $certificatecourse = $DB->get_record('course', ['id' => $containercourseid], 'id,shortname,fullname', IGNORE_MISSING);
+            if (!$certificatecourse) {
+                throw new \moodle_exception('nopermissions', 'error', '', 'programme certificate course is missing');
+            }
+            $programmecompletion = self::programme_final_exam_result($userid, $profile);
         }
 
         $existing = $DB->get_record('local_btiportal_certificate', [
             'userid' => $userid,
-            'courseid' => $courseid,
+            'courseid' => (int)$certificatecourse->id,
             'offeringid' => $offering ? (int)$offering->id : 0,
         ]);
         if ($existing) {
@@ -691,27 +710,33 @@ class content_helper {
         }
 
         if (!$force) {
-            $average = self::submitted_assessment_average($userid, $courseid);
+            $average = $shortintake
+                ? self::submitted_assessment_average($userid, $courseid)
+                : ($programmecompletion['average'] ?? null);
             if ($average === null || $average < 60.0) {
                 return null;
             }
         }
 
         $user = $DB->get_record('user', ['id' => $userid], 'id,firstname,lastname', MUST_EXIST);
-        $course = $DB->get_record('course', ['id' => $courseid], 'id,shortname,fullname', MUST_EXIST);
+        $course = $certificatecourse;
         $studentname = trim($user->firstname . ' ' . $user->lastname);
         if ($studentname === '') {
             $studentname = 'Student';
         }
 
-        // Completion date = when 100% was first reached (latest resource completion timestamp).
-        $completedat = (int)$DB->get_field_sql(
-            "SELECT MAX(c.timecreated)
-               FROM {local_btiportal_resource_completion} c
-               JOIN {local_btiportal_resource} r ON r.id = c.resourceid
-              WHERE r.courseid = ? AND c.userid = ?",
-            [$courseid, $userid]
-        );
+        // Programme awards are dated by the latest required final mark. Short
+        // course awards retain their resource completion date when available.
+        $completedat = (int)($programmecompletion['completedat'] ?? 0);
+        if ($shortintake) {
+            $completedat = (int)$DB->get_field_sql(
+                "SELECT MAX(c.timecreated)
+                   FROM {local_btiportal_resource_completion} c
+                   JOIN {local_btiportal_resource} r ON r.id = c.resourceid
+                  WHERE r.courseid = ? AND c.userid = ?",
+                [$courseid, $userid]
+            );
+        }
         if ($completedat <= 0) {
             $completedat = time();
         }
@@ -788,7 +813,8 @@ class content_helper {
     private static function submitted_assessment_average(int $userid, int $courseid): ?float {
         $percentages = [];
         foreach (student_gradebook_helper::get_gradebook($userid) as $grade) {
-            if ((int)$grade['courseid'] !== $courseid || empty($grade['submitted'])
+            if ((int)$grade['courseid'] !== $courseid || ($grade['status'] ?? '') !== 'graded'
+                    || empty($grade['submitted'])
                     || !isset($grade['score'], $grade['maximum'])
                     || !is_numeric($grade['score']) || !is_numeric($grade['maximum'])
                     || (float)$grade['maximum'] <= 0) {
@@ -800,6 +826,81 @@ class content_helper {
             return null;
         }
         return array_sum($percentages) / count($percentages);
+    }
+
+    /**
+     * Programme completion uses one published Final Exam percentage per required
+     * curriculum unit in this student's intake. Missing offerings or marks keep
+     * the result in progress and are never treated as zero.
+     *
+     * @return array{average:float,completedat:int}|null
+     */
+    private static function programme_final_exam_result(int $userid, array $profile): ?array {
+        $programmeid = (int)($profile['programmeid'] ?? 0);
+        $curriculumid = student_intake_helper::effective_curriculum_id($profile);
+        if ($curriculumid <= 0) {
+            $curriculumid = (int)($profile['curriculumid'] ?? 0);
+        }
+        if ($curriculumid <= 0) {
+            return null;
+        }
+
+        $tree = curriculum_delivery_helper::get_curriculum_delivery($curriculumid);
+        if (empty($tree['ok']) || (int)($tree['record']['programmeid'] ?? 0) !== $programmeid) {
+            return null;
+        }
+        $required = [];
+        foreach ($tree['record']['years'] ?? [] as $year) {
+            foreach ($year['semesters'] ?? [] as $semester) {
+                foreach ($semester['courseunits'] ?? [] as $unit) {
+                    $unitstatus = strtolower((string)($unit['status'] ?? 'active'));
+                    $isrequired = (int)($unit['isrequired'] ?? 0) === 1
+                        || strtolower((string)($unit['requirementtype'] ?? '')) === 'required';
+                    if ($isrequired && $unitstatus === 'active' && (int)($unit['id'] ?? 0) > 0) {
+                        $required[] = $unit;
+                    }
+                }
+            }
+        }
+        if (!$required) {
+            return null;
+        }
+
+        $grades = student_gradebook_helper::get_gradebook($userid);
+        $percentages = [];
+        $completedat = 0;
+        foreach ($required as $unit) {
+            $offeringcourseid = intake_offering_helper::course_for_student_unit($userid, $unit);
+            $courseunitid = (int)($unit['id'] ?? 0);
+            if ($offeringcourseid <= 1 || $courseunitid <= 0) {
+                return null;
+            }
+            $finalgrade = null;
+            foreach ($grades as $grade) {
+                if ((int)($grade['courseid'] ?? 0) !== $offeringcourseid
+                        || (int)($grade['courseunitid'] ?? 0) !== $courseunitid
+                        || empty($grade['isfinalexam'])
+                        || ($grade['status'] ?? '') !== 'graded'
+                        || empty($grade['submitted'])
+                        || !isset($grade['score'], $grade['maximum'])
+                        || !is_numeric($grade['score']) || !is_numeric($grade['maximum'])
+                        || (float)$grade['maximum'] <= 0) {
+                    continue;
+                }
+                $finalgrade = $grade;
+                break;
+            }
+            if ($finalgrade === null) {
+                return null;
+            }
+            $percentages[] = ((float)$finalgrade['score'] / (float)$finalgrade['maximum']) * 100;
+            $completedat = max($completedat, (int)($finalgrade['gradedate'] ?? 0));
+        }
+
+        return $percentages ? [
+            'average' => array_sum($percentages) / count($percentages),
+            'completedat' => $completedat,
+        ] : null;
     }
 
     public static function list_certificates_for_user(int $userid, array $courseids = []): array {
@@ -819,16 +920,25 @@ class content_helper {
         }
         $profile = student_profile_helper::get_by_userid($userid);
         $intakeid = (int)($profile['programmecohortid'] ?? 0);
-        $records = array_filter($records, static function($record) use ($intakeid): bool {
+        $programmeid = (int)($profile['programmeid'] ?? 0);
+        $containercourseid = programme_container_helper::get_container_courseid($programmeid);
+        $records = array_filter($records, static function($record) use ($intakeid, $programmeid, $containercourseid): bool {
             $offeringid = (int)($record->offeringid ?? 0);
-            if ($offeringid <= 0) {
-                return !intake_offering_helper::is_master_course((int)$record->courseid);
+            if ($offeringid > 0) {
+                global $DB;
+                return $DB->record_exists('local_btiportal_intake_offering', [
+                    'id' => $offeringid,
+                    'programmecohortid' => $intakeid,
+                ]);
             }
-            global $DB;
-            return $DB->record_exists('local_btiportal_intake_offering', [
-                'id' => $offeringid,
-                'programmecohortid' => $intakeid,
-            ]);
+            $shortintake = short_course_run_helper::intake_for_course((int)$record->courseid);
+            if ($shortintake) {
+                return (int)$shortintake['id'] === $intakeid;
+            }
+            if ($containercourseid > 1 && (int)$record->courseid === $containercourseid) {
+                return !short_course_run_helper::is_short_programme($programmeid);
+            }
+            return !intake_offering_helper::is_master_course((int)$record->courseid);
         });
         return array_map([self::class, 'format_certificate'], array_values($records));
     }
