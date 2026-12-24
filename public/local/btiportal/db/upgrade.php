@@ -4160,5 +4160,13 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         \local_btiportal\plugin_build_helper::refresh_git_sha();
         upgrade_plugin_savepoint(true, 2026122201, 'local', 'btiportal');
     }
+    if ($oldversion < 2026122400) {
+        // Legacy Course Units stored Year/Semester numbers on the unit record,
+        // but some installations have curriculum assignments without the
+        // curriculum_year / curriculum_semester rows required by delivery trees.
+        // This idempotently creates only missing structure and preserves units.
+        \local_btiportal\curriculum_unit_helper::migrate_from_course_units();
+        upgrade_plugin_savepoint(true, 2026122400, 'local', 'btiportal');
+    }
     return true;
 }
