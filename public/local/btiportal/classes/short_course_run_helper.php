@@ -163,6 +163,10 @@ class short_course_run_helper {
                 || !$DB->get_manager()->field_exists('local_btiportal_fees_payment_attempt', 'cohortid')) {
             return false;
         }
+        if (short_course_payment_helper::table_exists() && $DB->record_exists(
+            short_course_payment_helper::TABLE, ['intakeid' => $intakeid])) {
+            return true;
+        }
         return $DB->record_exists_select(
             'local_btiportal_fees_payment_attempt',
             'cohortid = :intakeid AND feetype = :feetype',
@@ -344,11 +348,11 @@ class short_course_run_helper {
                 'feetype' => admissions_payment_helper::FEE_COURSE,
                 'status' => fees_payment_helper::STATUS_SUCCESS,
             ],
-            'timemodified ASC'
+            'timemodified ASC', '*'
         );
         foreach ($rows as $row) {
-            $amount = max(0, (int)$row->amount);
-            $rowcurrency = strtoupper(trim((string)($row->currency ?: $currency)));
+            $amount = max(0, (int)(($row->creditamount ?? 0) > 0 ? $row->creditamount : $row->amount));
+            $rowcurrency = strtoupper(trim((string)(($row->creditamount ?? 0) > 0 ? $row->creditcurrency : ($row->currency ?: $currency))));
             if ($amount > 0 && $rowcurrency !== strtoupper($currency)) {
                 $presented = fees_fx_helper::present_minor($amount, $rowcurrency);
                 if (empty($presented['ok']) || strtoupper((string)$presented['currency']) !== strtoupper($currency)) {

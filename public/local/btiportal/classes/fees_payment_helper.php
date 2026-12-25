@@ -438,6 +438,12 @@ class fees_payment_helper {
 
     private static function paid_for_attempt(\stdClass $attempt): bool {
         $feetype = strtolower(trim((string)($attempt->feetype ?? '')));
+        if ($feetype === 'short_tuition') {
+            global $DB;
+            return $DB->record_exists('local_btiportal_fees_payment_attempt', [
+                'id' => $attempt->id, 'status' => self::STATUS_SUCCESS,
+            ]);
+        }
         if ($feetype === admissions_payment_helper::FEE_REGISTRATION
             || $feetype === admissions_payment_helper::FEE_COURSE) {
             $app = admissions_application_helper::get_by_reference(
@@ -490,6 +496,12 @@ class fees_payment_helper {
         }
 
         $feetype = strtolower(trim((string)($attempt->feetype ?? '')));
+        if ($feetype === 'short_tuition') {
+            if ($attempt->status !== self::STATUS_SUCCESS) {
+                self::mark_attempt($reference, self::STATUS_SUCCESS);
+            }
+            return ['ok' => true, 'accepted' => true, 'already' => $attempt->status === self::STATUS_SUCCESS];
+        }
         if ($feetype === admissions_payment_helper::FEE_REGISTRATION
             || $feetype === admissions_payment_helper::FEE_COURSE) {
             if ($attempt->status === self::STATUS_SUCCESS) {

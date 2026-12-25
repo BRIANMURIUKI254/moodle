@@ -170,6 +170,9 @@ $PAGE->set_title($title);
 $PAGE->set_heading($title);
 echo $OUTPUT->header();
 echo $OUTPUT->heading($title);
+echo html_writer::link(new moodle_url('/local/btiportal/short_fee_ledger.php'),
+    'Open short-course fee ledger', ['class' => 'btn btn-outline-primary mb-3']);
+
 echo $OUTPUT->notification('Record cash, M-Pesa, bank, cheque, or other offline semester payments. Entries are auditable and reduce the student’s online balance.', 'info');
 if ($message !== '') {
     echo $OUTPUT->notification($message, $messagetype);

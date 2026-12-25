@@ -107,6 +107,31 @@
         <INDEX NAME="semester_payment_related_ix" UNIQUE="false" FIELDS="relatedpaymentid" />
       </INDEXES>
     </TABLE>
+    <TABLE NAME="local_btiportal_short_payment" COMMENT="Append-only manually recorded short-course payments and reversals">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true" />
+        <FIELD NAME="userid" TYPE="int" LENGTH="10" NOTNULL="true" />
+        <FIELD NAME="programmeid" TYPE="int" LENGTH="10" NOTNULL="true" />
+        <FIELD NAME="intakeid" TYPE="int" LENGTH="10" NOTNULL="true" />
+        <FIELD NAME="eventtype" TYPE="char" LENGTH="16" NOTNULL="true" />
+        <FIELD NAME="amount" TYPE="int" LENGTH="10" NOTNULL="true" />
+        <FIELD NAME="currency" TYPE="char" LENGTH="3" NOTNULL="true" />
+        <FIELD NAME="method" TYPE="char" LENGTH="32" NOTNULL="true" />
+        <FIELD NAME="reference" TYPE="char" LENGTH="255" NOTNULL="true" DEFAULT="" />
+        <FIELD NAME="note" TYPE="text" NOTNULL="false" />
+        <FIELD NAME="relatedpaymentid" TYPE="int" LENGTH="10" NOTNULL="true" DEFAULT="0" />
+        <FIELD NAME="idempotencykey" TYPE="char" LENGTH="128" NOTNULL="true" />
+        <FIELD NAME="recordedby" TYPE="int" LENGTH="10" NOTNULL="true" />
+        <FIELD NAME="paidat" TYPE="int" LENGTH="10" NOTNULL="true" />
+        <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" />
+      </FIELDS>
+      <KEYS><KEY NAME="primary" TYPE="primary" FIELDS="id" /></KEYS>
+      <INDEXES>
+        <INDEX NAME="short_payment_idem_uq" UNIQUE="true" FIELDS="idempotencykey" />
+        <INDEX NAME="short_payment_user_ix" UNIQUE="false" FIELDS="userid, intakeid, timecreated" />
+        <INDEX NAME="short_payment_related_ix" UNIQUE="false" FIELDS="relatedpaymentid" />
+      </INDEXES>
+    </TABLE>
     <TABLE NAME="local_btiportal_short_course_run" COMMENT="Short course billing and delivery settings for one programme intake">
       <FIELDS>
         <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true" />

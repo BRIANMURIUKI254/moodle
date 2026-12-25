@@ -4211,5 +4211,31 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         // Certificate artwork and award names use the programme name.
         upgrade_plugin_savepoint(true, 2026122406, 'local', 'btiportal');
     }
+    if ($oldversion < 2026122407) {
+        $table = new xmldb_table('local_btiportal_short_payment');
+        if (!$dbman->table_exists($table)) {
+            $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+            foreach (['userid', 'programmeid', 'intakeid'] as $field) {
+                $table->add_field($field, XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            }
+            $table->add_field('eventtype', XMLDB_TYPE_CHAR, '16', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('amount', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('currency', XMLDB_TYPE_CHAR, '3', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('method', XMLDB_TYPE_CHAR, '32', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('reference', XMLDB_TYPE_CHAR, '255', null, XMLDB_NOTNULL, null, '');
+            $table->add_field('note', XMLDB_TYPE_TEXT, null, null, null, null, null);
+            $table->add_field('relatedpaymentid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $table->add_field('idempotencykey', XMLDB_TYPE_CHAR, '128', null, XMLDB_NOTNULL, null, null);
+            foreach (['recordedby', 'paidat', 'timecreated'] as $field) {
+                $table->add_field($field, XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            }
+            $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+            $table->add_index('short_payment_idem_uq', XMLDB_INDEX_UNIQUE, ['idempotencykey']);
+            $table->add_index('short_payment_user_ix', XMLDB_INDEX_NOTUNIQUE, ['userid', 'intakeid']);
+            $table->add_index('short_payment_related_ix', XMLDB_INDEX_NOTUNIQUE, ['relatedpaymentid']);
+            $dbman->create_table($table);
+        }
+        upgrade_plugin_savepoint(true, 2026122407, 'local', 'btiportal');
+    }
     return true;
 }

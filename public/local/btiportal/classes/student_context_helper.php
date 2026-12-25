@@ -68,13 +68,15 @@ class student_context_helper {
                 $feeintakeid
             );
         }
+        if (short_course_run_helper::is_short_programme($feeprogrammeid)) {
+            $feeintakeid = short_course_payment_helper::intake_for_student($userid);
+        }
         $shortcourserun = $feeintakeid > 0
             ? short_course_run_helper::get_for_intake($feeintakeid)
             : null;
         if ($shortcourserun) {
             $intakerow = programme_cohort_helper::get($feeintakeid);
-            if (!$application || (int)$application->programmeid !== $feeprogrammeid
-                    || !$intakerow || (int)$intakerow['programmeid'] !== $feeprogrammeid) {
+            if (!$intakerow || (int)$intakerow['programmeid'] !== $feeprogrammeid) {
                 $shortcourserun = null;
             }
         }
@@ -127,11 +129,15 @@ class student_context_helper {
         if ($shortcourserun) {
             $shortpayments = short_course_run_helper::paid_for_application(
                 $userid,
-                (string)$application->applicationreference,
+                (string)(($application && (int)$application->programmeid === $feeprogrammeid
+                    && in_array($feeintakeid, [(int)$application->assignedcohortid, (int)$application->requestedcohortid], true))
+                    ? $application->applicationreference : ''),
                 $feeintakeid,
                 (string)$shortcourserun['currency']
             );
-            $coursepaid = (int)$shortpayments['paid'];
+            $coursepaid = (int)$shortpayments['paid']
+                + short_course_payment_helper::online_credit($userid, $feeintakeid, (string)$shortcourserun['currency'])
+                + short_course_payment_helper::credit($userid, $feeintakeid, (string)$shortcourserun['currency']);
             $coursecurrency = strtoupper((string)$shortcourserun['currency']);
             $depositamount = (int)$shortcourserun['depositamount'];
             $initialcoursefee['amount'] = (int)$shortcourserun['totalfeeamount'];

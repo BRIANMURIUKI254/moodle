@@ -99,6 +99,8 @@ class admissions_payment_helper {
                 $cohortrowid,
                 (string)$run['currency']
             );
+            $paid['paid'] += short_course_payment_helper::credit($userid, $cohortrowid, (string)$run['currency'])
+                + short_course_payment_helper::online_credit($userid, $cohortrowid, (string)$run['currency']);
             $balance = max(0, (int)$run['totalfeeamount'] - (int)$paid['paid']);
             $depositdue = max(0, (int)$run['depositamount'] - (int)$paid['paid']);
             if ($balance <= 0) {
@@ -331,6 +333,8 @@ class admissions_payment_helper {
                     $cohortid,
                     (string)$run['currency']
                 );
+                $paid['paid'] += short_course_payment_helper::credit($userid, $cohortid, (string)$run['currency'])
+                    + short_course_payment_helper::online_credit($userid, $cohortid, (string)$run['currency']);
                 $paymentamount = max(0, (int)$attempt->amount);
                 $attemptcurrency = strtoupper(trim((string)($attempt->currency ?: $run['currency'])));
                 if ($paymentamount > 0 && $attemptcurrency !== strtoupper((string)$run['currency'])) {
