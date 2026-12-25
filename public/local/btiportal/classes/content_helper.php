@@ -761,11 +761,11 @@ class content_helper {
             'courseid' => (int)$certificatecourse->id,
             'offeringid' => $offering ? (int)$offering->id : 0,
         ]);
-        if ($existing) {
+        if ($existing && str_ends_with((string)$existing->filename, '-v2.pdf')) {
             return self::format_certificate($existing);
         }
 
-        if (!$force) {
+        if (!$force && !$existing) {
             $average = $shortintake
                 ? self::submitted_assessment_average($userid, $courseid)
                 : ($programmecompletion['average'] ?? null);
@@ -797,18 +797,38 @@ class content_helper {
             $completedat = time();
         }
 
-        $id = $DB->insert_record('local_btiportal_certificate', (object) [
+        $programme = $DB->get_record('local_btiportal_programme', [
+            'id' => (int)$profile['programmeid'],
+        ], 'id,name,code,awardtype', MUST_EXIST);
+        $awardname = certificate_pdf_helper::programme_award_name(
+            (string)$programme->name,
+            (string)($programme->awardtype ?? '')
+        );
+        $awardcode = (string)$programme->code;
+        if ($existing && (int)$existing->completedat > 0) {
+            $completedat = (int)$existing->completedat;
+        }
+        $certrecord = (object) [
             'userid' => $userid,
             'courseid' => $courseid,
             'offeringid' => $offering ? (int)$offering->id : 0,
             'studentname' => $studentname,
-            'coursename' => $course->fullname,
-            'coursecode' => $course->shortname,
+            'coursename' => $awardname,
+            'coursecode' => $awardcode,
             'completedat' => $completedat,
             'fileurl' => '',
             'filename' => '',
             'timecreated' => time(),
-        ]);
+        ];
+        if ($existing) {
+            $id = (int)$existing->id;
+            $certrecord->id = $id;
+            $certrecord->timecreated = (int)$existing->timecreated;
+            unset($certrecord->fileurl, $certrecord->filename);
+            $DB->update_record('local_btiportal_certificate', $certrecord);
+        } else {
+            $id = $DB->insert_record('local_btiportal_certificate', $certrecord);
+        }
 
         require_once($CFG->libdir . '/pdflib.php');
         require_once($CFG->libdir . '/filelib.php');
@@ -817,26 +837,25 @@ class content_helper {
         $verifyurl = self::certificate_verify_url(
             $portalbaseurl,
             $studentname,
-            $course->fullname,
-            $course->shortname,
+            $awardname,
+            $awardcode,
             $completedat,
             $certid
         );
 
         $pdfbytes = certificate_pdf_helper::render([
             'studentname' => $studentname,
-            'coursename' => $course->fullname,
-            'coursecode' => $course->shortname,
+            'coursename' => $awardname,
+            'coursecode' => $awardcode,
             'certid' => $certid,
             'completedat' => $completedat,
             'verifyurl' => $verifyurl,
         ]);
-        $filename = 'certificate-' . $course->shortname . '-' . $userid . '.pdf';
+        $filename = 'certificate-' . $course->shortname . '-' . $userid . '-v2.pdf';
         $filename = clean_filename($filename);
 
         $context = \context_system::instance();
         $fs = get_file_storage();
-        $fs->delete_area_files($context->id, 'local_btiportal', 'certificate', $id);
         $stored = $fs->create_file_from_string([
             'contextid' => $context->id,
             'component' => 'local_btiportal',
