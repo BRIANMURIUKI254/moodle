@@ -1660,6 +1660,13 @@ $functions = [
         'type'        => 'read',
         'ajax'        => true,
     ],
+    'local_btiportal_exam_draft_file' => [
+        'classname' => 'local_btiportal\\external\\exam_draft_file',
+        'methodname' => 'execute',
+        'description' => 'Preview or remove a student exam draft attachment.',
+        'type' => 'write',
+        'ajax' => true,
+    ],
     'local_btiportal_get_my_final_exam_attempt_status' => [
         'classname'   => 'local_btiportal\\external\\get_my_final_exam_attempt_status',
         'methodname'  => 'execute',
@@ -1927,6 +1934,7 @@ $services_disabled = [
             'local_btiportal_ensure_my_pathway_enrolments',
             'local_btiportal_get_my_course_access',
             'local_btiportal_get_my_final_exam_attempt_status',
+            'local_btiportal_exam_draft_file',
             'local_btiportal_get_my_enrolled_programme_courses',
             'local_btiportal_get_my_student_academic_profile',
             'local_btiportal_get_my_student_delivery_plan',

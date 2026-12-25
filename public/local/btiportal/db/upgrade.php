@@ -4237,5 +4237,18 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         }
         upgrade_plugin_savepoint(true, 2026122407, 'local', 'btiportal');
     }
+    if ($oldversion < 2026122408) {
+        $service = $DB->get_record('external_services', ['shortname' => 'bti_portal_api'], '*', IGNORE_MISSING);
+        $functionname = 'local_btiportal_exam_draft_file';
+        if ($service && $DB->record_exists('external_functions', ['name' => $functionname])
+                && !$DB->record_exists('external_services_functions', [
+                    'externalserviceid' => $service->id, 'functionname' => $functionname,
+                ])) {
+            $DB->insert_record('external_services_functions', (object)[
+                'externalserviceid' => $service->id, 'functionname' => $functionname,
+            ]);
+        }
+        upgrade_plugin_savepoint(true, 2026122408, 'local', 'btiportal');
+    }
     return true;
 }
