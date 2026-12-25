@@ -4250,5 +4250,24 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         }
         upgrade_plugin_savepoint(true, 2026122408, 'local', 'btiportal');
     }
+    if ($oldversion < 2026122409) {
+        $table = new xmldb_table('local_btiportal_bill_audit');
+        if (!$dbman->table_exists($table)) {
+            $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+            foreach (['userid', 'programmeid', 'academicyearid', 'semesterid', 'billid'] as $field) {
+                $table->add_field($field, XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            }
+            $table->add_field('action', XMLDB_TYPE_CHAR, '16', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('beforedata', XMLDB_TYPE_TEXT, null, null, XMLDB_NOTNULL, null, null);
+            $table->add_field('afterdata', XMLDB_TYPE_TEXT, null, null, null, null, null);
+            $table->add_field('reason', XMLDB_TYPE_TEXT, null, null, XMLDB_NOTNULL, null, null);
+            $table->add_field('recordedby', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+            $table->add_index('studentperiod', XMLDB_INDEX_NOTUNIQUE, ['userid', 'academicyearid', 'semesterid']);
+            $dbman->create_table($table);
+        }
+        upgrade_plugin_savepoint(true, 2026122409, 'local', 'btiportal');
+    }
     return true;
 }

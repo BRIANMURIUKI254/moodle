@@ -15,7 +15,8 @@ class semester_manual_payment_helper {
         int $amount,
         string $currency,
         int $dueat,
-        int $actorid
+        int $actorid,
+        bool $allowcorrection = false
     ): array {
         global $DB;
         if ($actorid <= 0 || !has_capability('local/btiportal:managestudentfees', \context_system::instance(), $actorid)) {
@@ -38,6 +39,9 @@ class semester_manual_payment_helper {
             return self::error('A published programme fee schedule already exists for this semester. Use that bill instead.');
         }
         $row = student_semester_fees_helper::get_row($userid, $academicyearid, $semesterid);
+        if ($row && (string)$row->source === 'manual_bill' && (int)$row->amount > 0 && !$allowcorrection) {
+            return self::error('Use the bill correction form and provide a reason.');
+        }
         if ($row && (string)$row->status === student_semester_fees_helper::STATUS_PAID) {
             return self::error('This semester is already marked paid and cannot be replaced with a manual bill.');
         }

@@ -3,6 +3,7 @@ require_once(__DIR__ . '/../../config.php');
 require_once($CFG->libdir . '/adminlib.php');
 
 use local_btiportal\semester_credit_helper;
+use local_btiportal\semester_bill_correction_helper;
 use local_btiportal\semester_fees_helper;
 use local_btiportal\semester_manual_payment_helper;
 use local_btiportal\student_profile_helper;
@@ -26,7 +27,7 @@ $messagetype = \core\output\notification::NOTIFY_INFO;
 if (data_submitted()) {
     require_sesskey();
     $action = optional_param('action', '', PARAM_ALPHANUMEXT);
-    if ($action === 'set_manual_bill') {
+    if ($action === 'set_manual_bill' || $action === 'edit_bill') {
         $amount = semester_fees_helper::parse_usd_decimal(optional_param('amount', '', PARAM_RAW_TRIMMED));
         $duedate = optional_param('duedate', '', PARAM_RAW_TRIMMED);
         $dueat = 0;
@@ -44,7 +45,13 @@ if (data_submitted()) {
             $message = $amount['errors'][0]['message'] ?? 'Enter a valid bill amount.';
         }
         if ($message === '') {
-            $result = semester_manual_payment_helper::set_manual_bill(
+            $result = $action === 'edit_bill'
+                ? semester_bill_correction_helper::correct(
+                    $userid, $yearid, $semesterid, 'edit', (int)$amount['amount'],
+                    optional_param('currency', 'KES', PARAM_ALPHANUMEXT), $dueat,
+                    optional_param('reason', '', PARAM_TEXT), (int)$USER->id
+                )
+                : semester_manual_payment_helper::set_manual_bill(
                 $userid,
                 $yearid,
                 $semesterid,
@@ -52,7 +59,7 @@ if (data_submitted()) {
                 optional_param('currency', 'KES', PARAM_ALPHANUMEXT),
                 $dueat,
                 (int)$USER->id
-            );
+                );
             if (!empty($result['ok'])) {
                 redirect(new moodle_url($url, [
                     'userid' => $userid, 'academicyearid' => $yearid, 'semesterid' => $semesterid,
@@ -60,6 +67,19 @@ if (data_submitted()) {
             }
             $message = $result['errors'][0]['message'] ?? 'The bill was not saved.';
         }
+        $messagetype = \core\output\notification::NOTIFY_ERROR;
+    } else if ($action === 'void_bill') {
+        $result = semester_bill_correction_helper::correct(
+            $userid, $yearid, $semesterid, 'void', 0, '', 0,
+            optional_param('reason', '', PARAM_TEXT), (int)$USER->id
+        );
+        if (!empty($result['ok'])) {
+            redirect(new moodle_url($url, [
+                'userid' => $userid, 'academicyearid' => $yearid, 'semesterid' => $semesterid,
+            ]), 'Student-specific bill voided. The correction remains in the audit history.', null,
+                \core\output\notification::NOTIFY_SUCCESS);
+        }
+        $message = $result['errors'][0]['message'] ?? 'The bill was not voided.';
         $messagetype = \core\output\notification::NOTIFY_ERROR;
     } else if ($action === 'record_payment') {
         $amount = semester_fees_helper::parse_usd_decimal(optional_param('amount', '', PARAM_RAW_TRIMMED));
@@ -244,6 +264,49 @@ if ($profile && !$periods) {
         echo html_writer::end_div();
     }
 
+    if ($billrow && (string)$billrow->source === 'manual_bill' && (int)$billrow->amount > 0
+            && !semester_fees_helper::has_published_schedule((int)$profile['programmeid'], $yearid, $semesterid)) {
+        echo $OUTPUT->heading('Correct student-specific bill', 3);
+        echo $OUTPUT->notification('Corrections require a reason. Bills with payment history must be reconciled first.', 'info');
+        $hidden = static function(string $action) use ($userid, $yearid, $semesterid): string {
+            $fields = ['sesskey' => sesskey(), 'action' => $action, 'userid' => $userid,
+                'academicyearid' => $yearid, 'semesterid' => $semesterid];
+            $html = '';
+            foreach ($fields as $name => $value) {
+                $html .= html_writer::empty_tag('input', ['type' => 'hidden', 'name' => $name, 'value' => $value]);
+            }
+            return $html;
+        };
+        echo html_writer::start_tag('details', ['class' => 'card card-body mb-3']);
+        echo html_writer::tag('summary', 'Edit bill');
+        echo html_writer::start_tag('form', ['method' => 'post', 'action' => $url->out(false)]);
+        echo $hidden('edit_bill');
+        echo html_writer::label('Correct total amount', 'edit-bill-amount');
+        echo html_writer::empty_tag('input', ['type' => 'number', 'name' => 'amount', 'id' => 'edit-bill-amount',
+            'value' => number_format((int)$billrow->amount / 100, 2, '.', ''), 'min' => '0.01', 'step' => '0.01',
+            'required' => 'required', 'class' => 'form-control']);
+        echo html_writer::label('Currency', 'edit-bill-currency');
+        echo html_writer::select(['KES' => 'KES', 'USD' => 'USD'], 'currency', (string)$billrow->currency, false,
+            ['id' => 'edit-bill-currency', 'class' => 'form-select']);
+        echo html_writer::label('Due date (optional)', 'edit-bill-due');
+        echo html_writer::empty_tag('input', ['type' => 'date', 'name' => 'duedate', 'id' => 'edit-bill-due',
+            'value' => (int)$billrow->due_at > 0 ? gmdate('Y-m-d', (int)$billrow->due_at) : '', 'class' => 'form-control']);
+        echo html_writer::label('Reason for correction', 'edit-bill-reason');
+        echo html_writer::empty_tag('input', ['type' => 'text', 'name' => 'reason', 'id' => 'edit-bill-reason',
+            'required' => 'required', 'class' => 'form-control']);
+        echo html_writer::tag('button', 'Save correction', ['type' => 'submit', 'class' => 'btn btn-primary mt-3']);
+        echo html_writer::end_tag('form');
+        echo html_writer::end_tag('details');
+        echo html_writer::start_tag('form', ['method' => 'post', 'action' => $url->out(false), 'class' => 'card card-body mb-3',
+            'onsubmit' => "return confirm('Void this student-specific bill? The audit record will be retained.');"]);
+        echo $hidden('void_bill');
+        echo html_writer::label('Reason for voiding', 'void-bill-reason');
+        echo html_writer::empty_tag('input', ['type' => 'text', 'name' => 'reason', 'id' => 'void-bill-reason',
+            'required' => 'required', 'class' => 'form-control']);
+        echo html_writer::tag('button', 'Void incorrect bill', ['type' => 'submit', 'class' => 'btn btn-outline-danger mt-3']);
+        echo html_writer::end_tag('form');
+    }
+
     if (empty($bill['published'])) {
         echo $OUTPUT->notification('There is no programme-wide fee schedule for this semester. Enter the verified total owed for this student to establish a student-specific bill. This will not change other students’ fees.', 'warning');
         echo $OUTPUT->heading('Set a student-specific semester bill', 3);
@@ -308,6 +371,22 @@ if ($profile && !$periods) {
         echo $OUTPUT->notification('This published semester bill is fully paid.', 'success');
     }
 
+    $corrections = semester_bill_correction_helper::history($userid, $yearid, $semesterid);
+    if ($corrections) {
+        echo $OUTPUT->heading('Bill correction history', 3);
+        $history = new html_table();
+        $history->head = ['Date', 'Action', 'Previous amount', 'New amount', 'Reason', 'Recorded by'];
+        foreach ($corrections as $entry) {
+            $before = json_decode($entry->beforedata, true);
+            $after = $entry->afterdata ? json_decode($entry->afterdata, true) : null;
+            $actor = $DB->get_record('user', ['id' => $entry->recordedby], 'id,firstname,lastname', IGNORE_MISSING);
+            $history->data[] = [userdate($entry->timecreated), s($entry->action),
+                $money((int)($before['amount'] ?? 0), (string)($before['currency'] ?? 'KES')),
+                $after ? $money((int)$after['amount'], (string)$after['currency']) : 'Voided',
+                s($entry->reason), $actor ? s(fullname($actor)) : 'Unknown user'];
+        }
+        echo html_writer::table($history);
+    }
     $events = semester_manual_payment_helper::list_for_period($userid, (int)$profile['programmeid'], $yearid, $semesterid);
     echo $OUTPUT->heading('Manual payment history', 3);
     if (!$events) {
