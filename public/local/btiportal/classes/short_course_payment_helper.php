@@ -187,6 +187,76 @@ class short_course_payment_helper {
         }
     }
 
+    /** Correct an offline payment with linked reversal and replacement entries. */
+    public static function edit(int $paymentid, int $amount, string $method, string $reference, string $note,
+            int $paidat, string $reason, string $key, int $actorid): array {
+        global $DB;
+        if ($actorid <= 0 || !has_capability('local/btiportal:managestudentfees', \context_system::instance(), $actorid)
+                || !self::table_exists() || trim($reason) === '' || $key === '' || strlen($key) > 100
+                || $amount <= 0 || $paidat <= 0 || $paidat > time() + 300 || strlen($reference) > 255
+                || !in_array($method, ['cash', 'mpesa', 'bank_transfer', 'cheque', 'other'], true)) {
+            return self::error('Provide valid payment details and a reason for the correction.');
+        }
+        $payment = $DB->get_record(self::TABLE, ['id' => $paymentid, 'eventtype' => 'payment']);
+        if (!$payment) {
+            return self::error('Payment not found.');
+        }
+        $lock = \core\lock\lock_config::get_lock_factory('local_btiportal_short_payment')
+            ->get_lock($payment->userid . ':' . $payment->intakeid, 10);
+        if (!$lock) {
+            return self::error('Another payment is being processed. Please retry.');
+        }
+        try {
+            if ($DB->record_exists(self::TABLE, ['eventtype' => 'reversal', 'relatedpaymentid' => $paymentid])
+                    || $DB->record_exists(self::TABLE, ['idempotencykey' => $key])
+                    || $DB->record_exists(self::TABLE, ['idempotencykey' => $key . '-replacement'])) {
+                return self::error('This payment was already corrected or the submission key was used.');
+            }
+            $summary = self::summary((int)$payment->userid, (int)$payment->intakeid);
+            if (strtoupper((string)$payment->currency) !== strtoupper($summary['currency'])
+                    || $amount > $summary['balance'] + (int)$payment->amount) {
+                return self::error('The corrected amount exceeds the available balance or the currency changed.');
+            }
+            $transaction = $DB->start_delegated_transaction();
+            try {
+                $reversal = clone $payment;
+                unset($reversal->id);
+                $reversal->eventtype = 'reversal';
+                $reversal->relatedpaymentid = $paymentid;
+                $reversal->idempotencykey = $key;
+                $reversal->note = trim($reason);
+                $reversal->recordedby = $actorid;
+                $reversal->paidat = $reversal->timecreated = time();
+                $DB->insert_record(self::TABLE, $reversal);
+                $replacement = clone $payment;
+                unset($replacement->id);
+                $replacement->amount = $amount;
+                $replacement->method = $method;
+                $replacement->reference = $reference;
+                $replacement->note = $note;
+                $replacement->paidat = $paidat;
+                $replacement->recordedby = $actorid;
+                $replacement->timecreated = time();
+                $replacement->relatedpaymentid = $paymentid;
+                $replacement->idempotencykey = $key . '-replacement';
+                $id = $DB->insert_record(self::TABLE, $replacement);
+                $transaction->allow_commit();
+                return ['ok' => true, 'eventid' => (int)$id];
+            } catch (\Throwable $e) {
+                try {
+                    $transaction->rollback($e);
+                } catch (\Throwable $ignored) {
+                    // Rollback rethrows the supplied exception.
+                }
+                return self::error('The correction could not be saved.');
+            }
+        } catch (\Throwable $e) {
+            return self::error('The correction could not be saved.');
+        } finally {
+            $lock->release();
+        }
+    }
+
     public static function reverse(int $paymentid, string $reason, string $key, int $actorid): array {
         global $DB;
         if ($actorid <= 0 || !has_capability('local/btiportal:managestudentfees', \context_system::instance(), $actorid)
