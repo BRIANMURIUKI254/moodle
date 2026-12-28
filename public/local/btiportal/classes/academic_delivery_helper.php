@@ -12,8 +12,12 @@ class academic_delivery_helper {
         if (!$intake) {
             throw new \invalid_parameter_exception('Intake not found.');
         }
-        $filter = ['programmecohortid' => $intakeid];
-        $profiles = $DB->get_records('local_btiportal_student_profile', $filter, 'userid ASC', '*', $offset, 25);
+        // Profiles outlive deleted accounts, so both the page and the total use live accounts only.
+        $from = "FROM {local_btiportal_student_profile} sp
+                 JOIN {user} u ON u.id = sp.userid AND u.deleted = 0
+                WHERE sp.programmecohortid = :intakeid";
+        $params = ['intakeid' => $intakeid];
+        $profiles = $DB->get_records_sql("SELECT sp.* $from ORDER BY sp.userid ASC", $params, $offset, 25);
         $items = [];
         foreach ($profiles as $profile) {
             $user = $DB->get_record('user', ['id' => $profile->userid, 'deleted' => 0]);
@@ -39,7 +43,7 @@ class academic_delivery_helper {
                 'attempts' => $delivery ? (int)$delivery->attempts : 0,
                 'error' => $delivery ? (string)$delivery->lasterror : '', 'historyid' => $historyid];
         }
-        return ['items' => $items, 'total' => $DB->count_records('local_btiportal_student_profile', $filter)];
+        return ['items' => $items, 'total' => $DB->count_records_sql("SELECT COUNT(sp.id) $from", $params)];
     }
 
     public static function graduation_action(string $action, int $intakeid, int $id, string $reference, bool $confirmed): array {
