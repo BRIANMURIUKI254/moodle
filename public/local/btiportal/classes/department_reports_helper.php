@@ -66,15 +66,18 @@ class department_reports_helper {
         global $DB;
         $students = (int)$DB->count_records_select(
             'local_btiportal_student_profile',
-            "status = 'active'"
+            "status = 'active'
+               AND EXISTS (SELECT 1 FROM {user} u WHERE u.id = userid AND u.deleted = 0)"
         );
         $deferred = (int)$DB->count_records_select(
             'local_btiportal_student_profile',
-            "academicstatus = 'deferred'"
+            "academicstatus = 'deferred'
+               AND EXISTS (SELECT 1 FROM {user} u WHERE u.id = userid AND u.deleted = 0)"
         );
         $withdrawn = (int)$DB->count_records_select(
             'local_btiportal_student_profile',
-            "academicstatus = 'withdrawn'"
+            "academicstatus = 'withdrawn'
+               AND EXISTS (SELECT 1 FROM {user} u WHERE u.id = userid AND u.deleted = 0)"
         );
         $programmes = (int)$DB->count_records_select(
             'local_btiportal_programme',
@@ -128,6 +131,7 @@ class department_reports_helper {
         $studentcount = (int)$DB->count_records_sql(
             "SELECT COUNT(DISTINCT sp.userid)
                FROM {local_btiportal_student_profile} sp
+               JOIN {user} u ON u.id = sp.userid AND u.deleted = 0
                JOIN {local_btiportal_programme} p ON p.id = sp.programmeid
               WHERE sp.status = 'active' AND p.departmentid {$insql}",
             $params
@@ -135,6 +139,7 @@ class department_reports_helper {
         $deferred = (int)$DB->count_records_sql(
             "SELECT COUNT(DISTINCT sp.userid)
                FROM {local_btiportal_student_profile} sp
+               JOIN {user} u ON u.id = sp.userid AND u.deleted = 0
                JOIN {local_btiportal_programme} p ON p.id = sp.programmeid
               WHERE sp.academicstatus = 'deferred' AND p.departmentid {$insql}",
             $params
@@ -142,6 +147,7 @@ class department_reports_helper {
         $withdrawn = (int)$DB->count_records_sql(
             "SELECT COUNT(DISTINCT sp.userid)
                FROM {local_btiportal_student_profile} sp
+               JOIN {user} u ON u.id = sp.userid AND u.deleted = 0
                JOIN {local_btiportal_programme} p ON p.id = sp.programmeid
               WHERE sp.academicstatus = 'withdrawn' AND p.departmentid {$insql}",
             $params

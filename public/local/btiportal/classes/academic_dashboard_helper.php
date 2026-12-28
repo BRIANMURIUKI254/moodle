@@ -27,10 +27,10 @@ class academic_dashboard_helper {
             'unitswithoutteachers' => self::count_units_without_teachers(),
             'lecturerassignments' => self::count('local_btiportal_lecturer_dept', ['status' => 'active']),
             'staffassignments' => self::count('local_btiportal_staff_org', ['status' => 'active']),
-            'studentprofiles' => self::count('local_btiportal_student_profile', ['status' => 'active']),
-            'activestudents' => self::count('local_btiportal_student_profile', ['academicstatus' => 'active']),
-            'deferredstudents' => self::count('local_btiportal_student_profile', ['academicstatus' => 'deferred']),
-            'withdrawnstudents' => self::count('local_btiportal_student_profile', ['academicstatus' => 'withdrawn']),
+            'studentprofiles' => self::count_live_profiles('sp.status = ?', ['active']),
+            'activestudents' => self::count_live_profiles('sp.academicstatus = ?', ['active']),
+            'deferredstudents' => self::count_live_profiles('sp.academicstatus = ?', ['deferred']),
+            'withdrawnstudents' => self::count_live_profiles('sp.academicstatus = ?', ['withdrawn']),
             'readmissionsperiod' => self::count_lifecycle_since('readmission', self::period_start()),
             'programmetransfersperiod' => self::count_lifecycle_since('programme_transfer', self::period_start())
                 + self::count_lifecycle_since('programme_change', self::period_start()),
@@ -464,15 +464,31 @@ class academic_dashboard_helper {
     }
 
     private static function count_incomplete_delivery_profiles(): int {
+        return self::count_live_profiles(
+            "sp.academicstatus = ? AND sp.status = ?
+               AND (sp.curriculumyearid = 0 OR sp.curriculumsemesterid = 0)",
+            ['active', 'active']
+        );
+    }
+
+    /**
+     * Count student profiles whose Moodle account still exists.
+     * Profiles outlive deleted accounts, so counting the table alone overstates students.
+     *
+     * @param string $where Trusted SQL condition on alias sp, with ? placeholders
+     * @param array $params
+     */
+    private static function count_live_profiles(string $where, array $params): int {
         global $DB;
         if (!self::table_exists('local_btiportal_student_profile')) {
             return 0;
         }
-        return (int)$DB->count_records_select(
-            'local_btiportal_student_profile',
-            "academicstatus = :astatus AND status = :pstatus
-               AND (curriculumyearid = 0 OR curriculumsemesterid = 0)",
-            ['astatus' => 'active', 'pstatus' => 'active']
+        return (int)$DB->count_records_sql(
+            "SELECT COUNT(sp.id)
+               FROM {local_btiportal_student_profile} sp
+               JOIN {user} u ON u.id = sp.userid AND u.deleted = 0
+              WHERE {$where}",
+            $params
         );
     }
 
@@ -506,6 +522,7 @@ class academic_dashboard_helper {
 
         $sql = "SELECT COUNT(DISTINCT sp.userid)
                   FROM {local_btiportal_student_profile} sp
+                  JOIN {user} u ON u.id = sp.userid AND u.deleted = 0
                   JOIN {local_btiportal_curriculum_year} cy ON cy.id = sp.curriculumyearid
                   JOIN {local_btiportal_curriculum_semester} cs ON cs.id = sp.curriculumsemesterid
                   JOIN {" . elective_helper::GROUP_TABLE . "} eg
