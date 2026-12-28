@@ -75,6 +75,11 @@ class list_programmes_for_website extends external_api {
             'status' => new external_value(PARAM_TEXT, 'Status'),
             'accreditation' => new external_value(PARAM_TEXT, 'Programme accreditation set in LMS', VALUE_DEFAULT, ''),
             'awardtype' => new external_value(PARAM_ALPHANUMEXT, 'Award type, e.g. certificate|professional|diploma', VALUE_DEFAULT, ''),
+            'description' => new external_value(PARAM_RAW, 'Programme description as plain text', VALUE_DEFAULT, ''),
+            'units' => new external_multiple_structure(
+                new external_value(PARAM_RAW, 'Unit name as plain text'),
+                'Active units of the active curriculum', VALUE_DEFAULT, []
+            ),
             'currency' => new external_value(PARAM_ALPHA, 'ISO currency from programme'),
             'feeAmount' => new external_value(PARAM_TEXT, 'Tuition display (major, formatted)'),
             'registrationFee' => new external_value(PARAM_TEXT, 'Registration fee display (major, formatted)'),
