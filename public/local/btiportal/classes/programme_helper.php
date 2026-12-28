@@ -257,7 +257,14 @@ class programme_helper {
             ];
         }
         if ($DB->get_manager()->table_exists('local_btiportal_student_profile')
-            && $DB->record_exists('local_btiportal_student_profile', ['programmeid' => $id])) {
+            && $DB->record_exists_sql(
+                // Profiles outlive deleted Moodle accounts, so only live accounts may block the delete.
+                "SELECT 1
+                   FROM {local_btiportal_student_profile} sp
+                   JOIN {user} u ON u.id = sp.userid AND u.deleted = 0
+                  WHERE sp.programmeid = ?",
+                [$id]
+            )) {
             return [
                 'ok' => false,
                 'errors' => [[
