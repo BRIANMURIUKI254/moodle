@@ -12,6 +12,24 @@ class certificate_pdf_helper {
     private const BLACK = [0, 0, 0];
     private const GOLD = [180, 145, 55];
 
+    /** Include the recorded qualification level without repeating it in the name. */
+    public static function programme_award_name(string $name, string $awardtype): string {
+        $name = trim($name);
+        $levels = [
+            'certificate' => 'Certificate',
+            'professional' => 'Professional Certification',
+            'diploma' => 'Diploma',
+            'bachelor' => 'Bachelor',
+            'master' => 'Master',
+            'doctorate' => 'Doctorate',
+        ];
+        $level = $levels[strtolower(trim($awardtype))] ?? '';
+        if ($level === '' || preg_match('/\b' . preg_quote(strtok($level, ' '), '/') . '\b/iu', $name)) {
+            return $name;
+        }
+        return $name === '' ? $level : $name . ' (' . $level . ')';
+    }
+
     /**
      * @param array{
      *   studentname:string,
@@ -31,7 +49,6 @@ class certificate_pdf_helper {
         $course = self::award_title((string)$data['coursename'], (string)$data['coursecode']);
         $certid = (string)$data['certid'];
         $completedat = (int)$data['completedat'];
-        $nita = self::nita_reference($certid);
 
         $pdf = new \pdf('L', 'mm', 'A4', true, 'UTF-8', false);
         $pdf->setPrintHeader(false);
@@ -51,47 +68,39 @@ class certificate_pdf_helper {
             $pdf->Rect(0, 0, $w, $h, 'F');
         }
 
-        // Mask sample/static text bands from the artwork so dynamic values replace them cleanly.
-        self::mask_band($pdf, 62, 86, 173, 15);
-        self::mask_band($pdf, 52, 118, 193, 16);
-        self::mask_band($pdf, 38, 146, 221, 11);
-        self::mask_band($pdf, 228, 183, 58, 7);
-
         $pdf->SetTextColor(...self::BLACK);
 
         // Recipient name — bold caps, underlined.
-        $pdf->SetFont('times', 'B', 15);
-        $pdf->SetXY(62, 88);
-        $pdf->Cell(173, 8, $student, 0, 1, 'C');
+        $pdf->SetFont('times', 'B', self::fit_size($pdf, $student, 17, 174));
+        $pdf->SetXY(61, 62);
+        $pdf->Cell(174, 9, $student, 0, 1, 'C');
         $pdf->SetDrawColor(...self::BLACK);
         $pdf->SetLineWidth(0.25);
-        $pdf->Line(78, 97.5, 219, 97.5);
+        $pdf->Line(78, 72, 219, 72);
+
+        $pdf->SetFont('times', '', 12);
+        $pdf->SetXY(61, 77);
+        $pdf->Cell(174, 6, 'has successfully completed', 0, 1, 'C');
 
         // Award title.
-        $pdf->SetFont('times', 'B', 13);
-        $pdf->SetXY(52, 120);
-        $pdf->MultiCell(193, 6, $course, 0, 'C');
+        $pdf->SetFont('times', 'B', self::fit_size($pdf, $course, 15, 182));
+        $pdf->SetXY(56, 86);
+        $pdf->MultiCell(182, 7, $course, 0, 'C');
         $y2 = $pdf->GetY() + 1;
         $pdf->Line(70, $y2, 227, $y2);
 
         // Award date (prose).
         $pdf->SetFont('times', '', 11);
-        $pdf->SetXY(38, 147);
+        $pdf->SetXY(48, 112);
         $prose = self::award_date_prose($completedat);
-        $pdf->MultiCell(221, 5, $prose, 0, 'C');
-
-        // NITA registration line (bottom right).
-        $pdf->SetFont('times', '', 9);
-        $pdf->SetXY(228, 184);
-        $pdf->Cell(55, 5, $nita, 0, 0, 'C');
+        $pdf->MultiCell(201, 5, $prose, 0, 'C');
 
         return $pdf->Output('', 'S');
     }
 
     private static function template_path(): ?string {
         $candidates = [
-            __DIR__ . '/../pix/bti-certificate-template.jpg',
-            __DIR__ . '/../pix/bti-certificate-template.png',
+            __DIR__ . '/../pix/bti-certificate-clean.png',
         ];
         foreach ($candidates as $path) {
             if (is_readable($path)) {
@@ -99,6 +108,15 @@ class certificate_pdf_helper {
             }
         }
         return null;
+    }
+
+    private static function fit_size(\pdf $pdf, string $text, float $size, float $width): float {
+        $pdf->SetFont('times', 'B', $size);
+        while ($size > 9 && $pdf->GetStringWidth($text) > $width) {
+            $size -= 0.5;
+            $pdf->SetFont('times', 'B', $size);
+        }
+        return $size;
     }
 
     private static function display_name(string $name): string {
@@ -143,12 +161,7 @@ class certificate_pdf_helper {
     }
 
     private static function award_date_prose(int $timestamp): string {
-        $day = (int)userdate($timestamp, '%d', 99, false);
-        $month = userdate($timestamp, '%B', 99, false);
-        $year = (int)userdate($timestamp, '%Y', 99, false);
-        $dayword = self::ordinal_word($day);
-        $yearwords = self::year_in_words($year);
-        return "Was awarded the Certificate on {$dayword} of {$month} in year {$yearwords}";
+        return 'Awarded on ' . userdate($timestamp, '%d %B %Y', 99, false);
     }
 
     private static function ordinal_word(int $day): string {

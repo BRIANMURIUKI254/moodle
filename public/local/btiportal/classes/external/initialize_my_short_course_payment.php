@@ -29,26 +29,7 @@ class initialize_my_short_course_payment extends external_api {
         $params = self::validate_parameters(self::execute_parameters(), ['amount_minor' => $amount_minor]);
         $userid = (int)$USER->id;
         fees_student_auth_helper::require_eligible_student_payer($userid);
-        $application = admissions_application_helper::get_for_user($userid);
-        if (!$application || (int)$application->registrationpaid !== 1) {
-            throw new \invalid_parameter_exception('A registered application with a confirmed registration fee is required.');
-        }
-        $intakeid = (int)($application->assignedcohortid ?? 0);
-        if ($intakeid <= 0) {
-            $intakeid = (int)($application->requestedcohortid ?? 0);
-        }
-        if (!short_course_run_helper::is_short_programme((int)$application->programmeid)
-                || !short_course_run_helper::get_for_intake($intakeid)) {
-            throw new \invalid_parameter_exception('This application is not linked to a short-course intake.');
-        }
-        $result = admissions_payment_helper::initialize_checkout(
-            $userid,
-            (string)$application->applicationreference,
-            (int)$application->programmeid,
-            admissions_payment_helper::FEE_COURSE,
-            $intakeid,
-            (int)$params['amount_minor']
-        );
+        $result = \local_btiportal\short_course_payment_helper::initialize_online($userid, (int)$params['amount_minor']);
         if (empty($result['ok'])) {
             throw new \invalid_parameter_exception($result['errors'][0]['message'] ?? 'Could not start short-course payment.');
         }

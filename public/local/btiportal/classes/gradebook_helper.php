@@ -182,6 +182,7 @@ class gradebook_helper {
         $course = get_course($courseid);
         $context = \context_course::instance($courseid);
         $offering = intake_offering_helper::get_for_course($courseid);
+        $shortcourseintake = short_course_run_helper::intake_for_course($courseid);
 
         $users = get_enrolled_users($context, 'mod/assign:submit', 0, 'u.*', 'lastname, firstname');
         // Fall back to any enrolled user if submit cap filters too hard.
@@ -190,6 +191,8 @@ class gradebook_helper {
         }
         if ($offering) {
             $users = array_filter($users, static fn($u) => intake_offering_helper::student_belongs_to_offering((int)$u->id, $offering));
+        } else if ($shortcourseintake) {
+            $users = array_filter($users, static fn($u) => short_course_run_helper::student_belongs_to_course((int)$u->id, $courseid));
         }
 
         $students = [];
@@ -267,7 +270,7 @@ class gradebook_helper {
 
         return [
             'courseid' => $courseid,
-            'offeringid' => (int)((intake_offering_helper::get_for_course($courseid))->id ?? 0),
+            'offeringid' => $offering ? (int)$offering->id : 0,
             'unitid' => $unitid,
             'coursename' => format_string($course->fullname),
             'students' => $students,
@@ -293,6 +296,7 @@ class gradebook_helper {
         $course = get_course($courseid);
         $context = \context_course::instance($courseid);
         $offering = intake_offering_helper::get_for_course($courseid);
+        $shortcourseintake = short_course_run_helper::intake_for_course($courseid);
 
         // Include all enrolled users, including learners who have not
         // attempted the Final Exam or received a grade yet.
@@ -305,6 +309,8 @@ class gradebook_helper {
         );
         if ($offering) {
             $users = array_filter($users, static fn($u) => intake_offering_helper::student_belongs_to_offering((int)$u->id, $offering));
+        } else if ($shortcourseintake) {
+            $users = array_filter($users, static fn($u) => short_course_run_helper::student_belongs_to_course((int)$u->id, $courseid));
         }
 
         $students = [];
@@ -414,7 +420,7 @@ class gradebook_helper {
 
         return [
             'courseid' => $courseid,
-            'offeringid' => (int)((intake_offering_helper::get_for_course($courseid))->id ?? 0),
+            'offeringid' => $offering ? (int)$offering->id : 0,
             'unitid' => 0,
             'coursename' => format_string($course->fullname),
             'students' => $students,

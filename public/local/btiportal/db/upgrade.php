@@ -7,6 +7,7 @@ defined('MOODLE_INTERNAL') || die();
  */
 function xmldb_local_btiportal_upgrade($oldversion) {
     global $DB, $CFG;
+    $dbman = $DB->get_manager();
 
     if ($oldversion < 2026071601) {
         $fn = 'local_btiportal_authorize_portal_user';
@@ -4069,6 +4070,204 @@ function xmldb_local_btiportal_upgrade($oldversion) {
     if ($oldversion < 2026122102) {
         \local_btiportal\webservice_register_helper::ensure_portal_functions(['local_btiportal_academic_delivery']);
         upgrade_plugin_savepoint(true, 2026122102, 'local', 'btiportal');
+    }
+    if ($oldversion < 2026122104) {
+        \local_btiportal\webservice_register_helper::ensure_portal_functions([
+            'local_btiportal_assign_lecturer_intake',
+        ]);
+        external_update_descriptions('local_btiportal');
+        \local_btiportal\plugin_build_helper::refresh_git_sha();
+        upgrade_plugin_savepoint(true, 2026122104, 'local', 'btiportal');
+    }
+
+    if ($oldversion < 2026122200) {
+        // The portal was rebuilt after the data reset, while its manually-created
+        // external service retained only a small subset of function links. Sync
+        // every BTI function plus the Moodle functions used by the portal.
+        // Calls still run under each token user's own Moodle permissions.
+        if (core_component::get_plugin_directory('local', 'btizoomapi')) {
+            external_update_descriptions('local_btizoomapi');
+        }
+        \local_btiportal\webservice_register_helper::ensure_all_portal_functions([
+            'core_calendar_create_calendar_events',
+            'core_calendar_delete_calendar_events',
+            'core_calendar_get_calendar_events',
+            'core_course_create_courses',
+            'core_course_get_categories',
+            'core_course_get_contents',
+            'core_course_get_courses_by_field',
+            'core_course_update_courses',
+            'core_enrol_get_enrolled_users',
+            'core_enrol_get_users_courses',
+            'core_message_get_conversation_messages',
+            'core_message_get_conversations',
+            'core_message_get_unread_conversations_count',
+            'core_message_get_unread_notification_count',
+            'core_message_mark_all_conversation_messages_as_read',
+            'core_message_mark_notification_read',
+            'core_message_search_contacts',
+            'core_message_send_instant_messages',
+            'core_role_assign_roles',
+            'core_user_create_users',
+            'core_user_delete_users',
+            'core_user_get_users',
+            'core_user_get_users_by_field',
+            'core_user_update_picture',
+            'core_user_update_users',
+            'core_webservice_get_site_info',
+            'enrol_manual_enrol_users',
+            'message_popup_get_popup_notifications',
+            'message_popup_get_unread_popup_notification_count',
+            'mod_assign_get_assignments',
+            'mod_assign_get_grades',
+            'mod_assign_get_submission_status',
+            'mod_assign_get_submissions',
+            'mod_assign_save_submission',
+            'mod_assign_submit_for_grading',
+            'mod_forum_add_discussion',
+            'mod_forum_add_discussion_post',
+            'mod_forum_get_discussion_posts',
+            'mod_forum_get_forum_discussions',
+            'mod_forum_get_forums_by_courses',
+            'mod_quiz_get_attempt_access_information',
+            'mod_quiz_get_attempt_review',
+            'mod_quiz_get_quiz_access_information',
+            'mod_quiz_get_user_best_grade',
+            'mod_quiz_get_user_quiz_attempts',
+            'mod_quiz_process_attempt',
+            'mod_quiz_save_attempt',
+            'mod_quiz_start_attempt',
+            'local_btizoomapi_ensure_zoom_link',
+            'local_btizoomapi_get_zoom_link',
+        ]);
+        \local_btiportal\plugin_build_helper::refresh_git_sha();
+        upgrade_plugin_savepoint(true, 2026122200, 'local', 'btiportal');
+    }
+    if ($oldversion < 2026122201) {
+        // Portal image uploads use webservice/upload.php and public catalogue
+        // images use webservice/pluginfile.php. Both are disabled by default
+        // when the custom service is created, so enable them for the portal API.
+        $service = $DB->get_record(
+            'external_services',
+            ['shortname' => 'bti_portal_api'],
+            '*',
+            IGNORE_MISSING
+        );
+        if ($service) {
+            $service->uploadfiles = 1;
+            $service->downloadfiles = 1;
+            $DB->update_record('external_services', $service);
+        }
+        \local_btiportal\plugin_build_helper::refresh_git_sha();
+        upgrade_plugin_savepoint(true, 2026122201, 'local', 'btiportal');
+    }
+    if ($oldversion < 2026122400) {
+        // Legacy Course Units stored Year/Semester numbers on the unit record,
+        // but some installations have curriculum assignments without the
+        // curriculum_year / curriculum_semester rows required by delivery trees.
+        // This idempotently creates only missing structure and preserves units.
+        \local_btiportal\curriculum_unit_helper::migrate_from_course_units();
+        upgrade_plugin_savepoint(true, 2026122400, 'local', 'btiportal');
+    }
+    if ($oldversion < 2026122401) {
+        // Certificate issuance and student gradebook responses now include
+        // programme-level awards and curriculum unit ids; no schema change.
+        upgrade_plugin_savepoint(true, 2026122401, 'local', 'btiportal');
+    }
+    if ($oldversion < 2026122404) {
+        // Immutable manual semester payment and reversal ledger for finance staff.
+        $table = new xmldb_table('local_btiportal_semester_payment');
+        if (!$dbman->table_exists($table)) {
+            $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+            $table->add_field('userid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('programmeid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('academicyearid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('semesterid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('eventtype', XMLDB_TYPE_CHAR, '16', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('amount', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('currency', XMLDB_TYPE_CHAR, '3', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('method', XMLDB_TYPE_CHAR, '32', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('reference', XMLDB_TYPE_CHAR, '255', null, XMLDB_NOTNULL, null, '');
+            $table->add_field('note', XMLDB_TYPE_TEXT, null, null, null, null, null);
+            $table->add_field('relatedpaymentid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $table->add_field('idempotencykey', XMLDB_TYPE_CHAR, '128', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('recordedby', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('paidat', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+            $table->add_index('semester_payment_idem_uq', XMLDB_INDEX_UNIQUE, ['idempotencykey']);
+            $table->add_index('semester_payment_user_ix', XMLDB_INDEX_NOTUNIQUE,
+                ['userid', 'academicyearid', 'semesterid', 'timecreated']);
+            $table->add_index('semester_payment_related_ix', XMLDB_INDEX_NOTUNIQUE, ['relatedpaymentid']);
+            $dbman->create_table($table);
+        }
+        upgrade_plugin_savepoint(true, 2026122404, 'local', 'btiportal');
+    }
+    if ($oldversion < 2026122405) {
+        // Student-specific semester bills may be settled through the manual payment ledger.
+        upgrade_plugin_savepoint(true, 2026122405, 'local', 'btiportal');
+    }
+    if ($oldversion < 2026122406) {
+        // Certificate artwork and award names use the programme name.
+        upgrade_plugin_savepoint(true, 2026122406, 'local', 'btiportal');
+    }
+    if ($oldversion < 2026122407) {
+        $table = new xmldb_table('local_btiportal_short_payment');
+        if (!$dbman->table_exists($table)) {
+            $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+            foreach (['userid', 'programmeid', 'intakeid'] as $field) {
+                $table->add_field($field, XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            }
+            $table->add_field('eventtype', XMLDB_TYPE_CHAR, '16', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('amount', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('currency', XMLDB_TYPE_CHAR, '3', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('method', XMLDB_TYPE_CHAR, '32', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('reference', XMLDB_TYPE_CHAR, '255', null, XMLDB_NOTNULL, null, '');
+            $table->add_field('note', XMLDB_TYPE_TEXT, null, null, null, null, null);
+            $table->add_field('relatedpaymentid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0');
+            $table->add_field('idempotencykey', XMLDB_TYPE_CHAR, '128', null, XMLDB_NOTNULL, null, null);
+            foreach (['recordedby', 'paidat', 'timecreated'] as $field) {
+                $table->add_field($field, XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            }
+            $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+            $table->add_index('short_payment_idem_uq', XMLDB_INDEX_UNIQUE, ['idempotencykey']);
+            $table->add_index('short_payment_user_ix', XMLDB_INDEX_NOTUNIQUE, ['userid', 'intakeid']);
+            $table->add_index('short_payment_related_ix', XMLDB_INDEX_NOTUNIQUE, ['relatedpaymentid']);
+            $dbman->create_table($table);
+        }
+        upgrade_plugin_savepoint(true, 2026122407, 'local', 'btiportal');
+    }
+    if ($oldversion < 2026122408) {
+        $service = $DB->get_record('external_services', ['shortname' => 'bti_portal_api'], '*', IGNORE_MISSING);
+        $functionname = 'local_btiportal_exam_draft_file';
+        if ($service && $DB->record_exists('external_functions', ['name' => $functionname])
+                && !$DB->record_exists('external_services_functions', [
+                    'externalserviceid' => $service->id, 'functionname' => $functionname,
+                ])) {
+            $DB->insert_record('external_services_functions', (object)[
+                'externalserviceid' => $service->id, 'functionname' => $functionname,
+            ]);
+        }
+        upgrade_plugin_savepoint(true, 2026122408, 'local', 'btiportal');
+    }
+    if ($oldversion < 2026122409) {
+        $table = new xmldb_table('local_btiportal_bill_audit');
+        if (!$dbman->table_exists($table)) {
+            $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+            foreach (['userid', 'programmeid', 'academicyearid', 'semesterid', 'billid'] as $field) {
+                $table->add_field($field, XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            }
+            $table->add_field('action', XMLDB_TYPE_CHAR, '16', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('beforedata', XMLDB_TYPE_TEXT, null, null, XMLDB_NOTNULL, null, null);
+            $table->add_field('afterdata', XMLDB_TYPE_TEXT, null, null, null, null, null);
+            $table->add_field('reason', XMLDB_TYPE_TEXT, null, null, XMLDB_NOTNULL, null, null);
+            $table->add_field('recordedby', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            $table->add_field('timecreated', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+            $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+            $table->add_index('studentperiod', XMLDB_INDEX_NOTUNIQUE, ['userid', 'academicyearid', 'semesterid']);
+            $dbman->create_table($table);
+        }
+        upgrade_plugin_savepoint(true, 2026122409, 'local', 'btiportal');
     }
     return true;
 }

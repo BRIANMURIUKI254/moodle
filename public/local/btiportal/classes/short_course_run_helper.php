@@ -23,6 +23,26 @@ class short_course_run_helper {
         return $intake && self::is_short_programme((int)$intake['programmeid']) ? $intake : null;
     }
 
+    /** Whether a student belongs to the exact intake behind a short-course run. */
+    public static function student_belongs_to_course(int $userid, int $courseid): bool {
+        global $DB;
+        $intake = self::intake_for_course($courseid);
+        if ($userid <= 0 || !$intake) {
+            return false;
+        }
+
+        $moodlecohortid = (int)($intake['moodlecohortid'] ?? 0);
+        if ($moodlecohortid > 0 && $DB->record_exists('cohort_members', [
+            'cohortid' => $moodlecohortid,
+            'userid' => $userid,
+        ])) {
+            return true;
+        }
+
+        $profile = student_profile_helper::get_by_userid($userid);
+        return (int)($profile['programmecohortid'] ?? 0) === (int)$intake['id'];
+    }
+
     public static function is_short_programme(int $programmeid): bool {
         return programme_helper::delivery_model($programmeid) === 'short_course';
     }
@@ -142,6 +162,10 @@ class short_course_run_helper {
                 || !admissions_payment_helper::attempt_has_admissions_fields()
                 || !$DB->get_manager()->field_exists('local_btiportal_fees_payment_attempt', 'cohortid')) {
             return false;
+        }
+        if (short_course_payment_helper::table_exists() && $DB->record_exists(
+            short_course_payment_helper::TABLE, ['intakeid' => $intakeid])) {
+            return true;
         }
         return $DB->record_exists_select(
             'local_btiportal_fees_payment_attempt',
@@ -324,11 +348,11 @@ class short_course_run_helper {
                 'feetype' => admissions_payment_helper::FEE_COURSE,
                 'status' => fees_payment_helper::STATUS_SUCCESS,
             ],
-            'timemodified ASC'
+            'timemodified ASC', '*'
         );
         foreach ($rows as $row) {
-            $amount = max(0, (int)$row->amount);
-            $rowcurrency = strtoupper(trim((string)($row->currency ?: $currency)));
+            $amount = max(0, (int)(($row->creditamount ?? 0) > 0 ? $row->creditamount : $row->amount));
+            $rowcurrency = strtoupper(trim((string)(($row->creditamount ?? 0) > 0 ? $row->creditcurrency : ($row->currency ?: $currency))));
             if ($amount > 0 && $rowcurrency !== strtoupper($currency)) {
                 $presented = fees_fx_helper::present_minor($amount, $rowcurrency);
                 if (empty($presented['ok']) || strtoupper((string)$presented['currency']) !== strtoupper($currency)) {

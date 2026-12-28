@@ -10,6 +10,7 @@ use core_external\external_value;
 use local_btiportal\academic_api_response;
 use local_btiportal\academic_auth_helper;
 use local_btiportal\fees_gate_helper;
+use local_btiportal\student_assessment_entitlement_helper;
 
 class get_my_final_exam_attempt_status extends external_api {
     public static function execute_parameters(): external_function_parameters {
@@ -39,7 +40,7 @@ class get_my_final_exam_attempt_status extends external_api {
         );
         if (!$profile
             || strtolower(trim((string)$profile->status)) !== 'active'
-            || strtolower(trim((string)$profile->admissionstatus)) !== 'active'
+            || !student_assessment_entitlement_helper::admission_status_allows_assessments((string)$profile->admissionstatus)
             || strtolower(trim((string)$profile->academicstatus)) !== 'active'
             || (int)$profile->programmeid <= 0
         ) {

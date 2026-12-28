@@ -14,7 +14,7 @@ class programme_cohort_helper {
 
     /** @var list<string> */
     public const CLOSED_STATUSES = [
-        'closed', 'completed', 'archived', 'inactive', 'hidden', 'full', 'cancelled', 'draft',
+        'closed', 'completed', 'ended', 'archived', 'inactive', 'hidden', 'full', 'cancelled', 'draft',
     ];
 
     public static function table_exists(): bool {
@@ -133,8 +133,11 @@ class programme_cohort_helper {
         $params = ['programmeid' => $programmeid];
         $where = 'programmeid = :programmeid';
         if ($openonly) {
-            $where .= " AND status = :open";
+            // Intake dates are inclusive. Dates are stored as UTC midnight, so
+            // allow the full end date before excluding an otherwise open intake.
+            $where .= " AND status = :open AND (enddate <= 0 OR enddate > :endcutoff)";
             $params['open'] = self::STATUS_OPEN;
+            $params['endcutoff'] = time() - DAYSECS;
         }
         $rows = $DB->get_records_select(
             'local_btiportal_programme_cohort',
@@ -185,6 +188,9 @@ class programme_cohort_helper {
         if (strtolower((string)$row['status']) !== self::STATUS_OPEN) {
             return false;
         }
+        if (self::has_ended((int)$row['enddate'])) {
+            return false;
+        }
         if (programme_helper::delivery_model((int)$row['programmeid']) === 'unclassified') {
             return false;
         }
@@ -196,6 +202,8 @@ class programme_cohort_helper {
     }
 
     public static function format(\stdClass $row): array {
+        $enddate = (int)$row->enddate;
+        $status = self::effective_status((string)$row->status, $enddate);
         return [
             'id' => (int)$row->id,
             'cohortcode' => (string)($row->cohortcode ?? ''),
@@ -205,8 +213,8 @@ class programme_cohort_helper {
             'moodlecohortid' => (int)$row->moodlecohortid,
             'name' => (string)$row->name,
             'startdate' => (int)$row->startdate,
-            'enddate' => (int)$row->enddate,
-            'status' => (string)$row->status,
+            'enddate' => $enddate,
+            'status' => $status,
             'registrationfeeamount' => (int)$row->registrationfeeamount,
             'initialcoursefeeamount' => (int)$row->initialcoursefeeamount,
             'paymentarrangement' => (string)($row->paymentarrangement ?? ''),
@@ -215,6 +223,16 @@ class programme_cohort_helper {
             'semesterid' => (int)$row->semesterid,
             'curriculumid' => (int)($row->curriculumid ?? 0),
         ];
+    }
+
+    /** End-date timestamps represent UTC midnight and the whole date is inclusive. */
+    private static function has_ended(int $enddate): bool {
+        return $enddate > 0 && $enddate + DAYSECS <= time();
+    }
+
+    private static function effective_status(string $status, int $enddate): string {
+        $status = strtolower(trim($status));
+        return $status === self::STATUS_OPEN && self::has_ended($enddate) ? 'ended' : $status;
     }
 
     /**
@@ -247,7 +265,7 @@ class programme_cohort_helper {
             'name' => (string)$row['name'],
             'startDate' => self::date_iso((int)$row['startdate']),
             'endDate' => self::date_iso((int)$row['enddate']),
-            'status' => (string)$row['status'],
+            'status' => self::effective_status((string)$row['status'], (int)$row['enddate']),
             'registrationFee' => programme_fees_helper::format_display_amount($regminor, $currency),
             'initialCourseFee' => programme_fees_helper::format_display_amount($courseminor, $currency),
             'registrationFeeMinor' => $regminor,
@@ -269,13 +287,13 @@ class programme_cohort_helper {
                 $out['shortCourseTotalFeeMinor'] = (int)$defaults['tuition'];
                 $out['shortCourseDepositMinor'] = (int)$defaults['initialcourse'];
                 $out['shortCourseCurrency'] = (string)$defaults['currency'];
-                if (strtolower((string)$row['status']) === self::STATUS_OPEN) {
+                if (self::effective_status((string)$row['status'], (int)$row['enddate']) === self::STATUS_OPEN) {
                     $out['status'] = 'setup_required';
                 }
             }
         }
         if ($isshortcourse && $run && (int)$run['courseid'] <= 1
-                && strtolower((string)$row['status']) === self::STATUS_OPEN) {
+                && self::effective_status((string)$row['status'], (int)$row['enddate']) === self::STATUS_OPEN) {
             $out['status'] = 'setup_required';
         }
         if ($moodleid > 0) {

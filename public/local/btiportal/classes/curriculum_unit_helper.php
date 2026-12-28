@@ -415,6 +415,15 @@ class curriculum_unit_helper {
         foreach ($units as $unit) {
             $curriculumid = (int)$unit->curriculumid;
             $courseunitid = (int)$unit->id;
+            // Delivery trees require curriculum Year/Semester rows. Older
+            // course-unit data stored these numbers on the unit itself, so
+            // rebuild the structural rows while preserving those placements.
+            curriculum_structure_helper::ensure_year_and_semester(
+                $curriculumid,
+                max(1, (int)$unit->yearofstudy),
+                max(1, (int)$unit->semestersequence),
+                0
+            );
             if ($DB->record_exists(self::TABLE, ['curriculumid' => $curriculumid, 'courseunitid' => $courseunitid])) {
                 continue;
             }
@@ -431,6 +440,18 @@ class curriculum_unit_helper {
                 'timemodified' => $now,
             ]);
             $inserted++;
+        }
+
+        // Also repair structure for existing junction rows, including units
+        // assigned to additional curricula rather than their home curriculum.
+        $assignments = $DB->get_records(self::TABLE, [], '', 'id,curriculumid,yearofstudy,semestersequence');
+        foreach ($assignments as $assignment) {
+            curriculum_structure_helper::ensure_year_and_semester(
+                (int)$assignment->curriculumid,
+                (int)$assignment->yearofstudy,
+                (int)$assignment->semestersequence,
+                0
+            );
         }
         return $inserted;
     }

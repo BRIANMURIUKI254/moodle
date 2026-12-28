@@ -35,8 +35,13 @@ class get_unit_gradebook extends external_api {
         $unitid = (int)$params['unitid'];
         $offeringid = (int)$params['offeringid'];
         $offering = \local_btiportal\intake_offering_helper::get_for_course($courseid);
-        if (!$offering || \local_btiportal\intake_offering_helper::is_master_course($courseid)
-                || ($offeringid > 0 && $offeringid !== (int)$offering->id)) {
+        $shortcourseintake = \local_btiportal\short_course_run_helper::intake_for_course($courseid);
+        $assignedshortcourse = $shortcourseintake
+            && lecturer_teaching_helper::user_teaches_short_course((int)$USER->id, $courseid);
+        if ((!$offering && !$assignedshortcourse)
+                || \local_btiportal\intake_offering_helper::is_master_course($courseid)
+                || ($offering && $offeringid > 0 && $offeringid !== (int)$offering->id)
+                || (!$offering && $offeringid > 0)) {
             throw new \moodle_exception('nopermissions', 'error', '', 'results require the selected intake offering');
         }
 

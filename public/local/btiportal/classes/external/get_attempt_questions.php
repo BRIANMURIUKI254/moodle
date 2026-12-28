@@ -68,6 +68,15 @@ class get_attempt_questions extends external_api {
                 'inputname' => new external_value(PARAM_RAW, 'Primary input name'),
                 'inputvalue' => new external_value(PARAM_RAW, 'Current value'),
                 'requiresfile' => new external_value(PARAM_INT, 'Needs file'),
+                'attachmentslimit' => new external_value(PARAM_INT, 'Maximum response attachments, -1 means unlimited'),
+                'attachmentsrequired' => new external_value(PARAM_INT, 'Minimum required response attachments'),
+                'attachmentfiletypes' => new external_value(PARAM_RAW, 'Accepted response file types'),
+                'attachmentsinputname' => new external_value(PARAM_RAW, 'Attachment draft item field name'),
+                'attachmentsitemid' => new external_value(PARAM_INT, 'Draft item id for response attachments'),
+                'attachmentfiles' => new external_multiple_structure(new external_single_structure([
+                    'filename' => new external_value(PARAM_FILE, 'Uploaded response filename'),
+                    'filesize' => new external_value(PARAM_INT, 'Uploaded response file size'),
+                ])),
             ])),
         ]);
     }

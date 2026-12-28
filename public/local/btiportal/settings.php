@@ -140,4 +140,16 @@ if ($hassiteconfig && isset($ADMIN)) {
         new moodle_url('/local/btiportal/admissions_fees.php'),
         'local/btiportal:manageacademic'
     ));
+    $ADMIN->add('localplugins', new admin_externalpage(
+        'local_btiportal_shortfeeledger',
+        'Short-course fee ledger',
+        new moodle_url('/local/btiportal/short_fee_ledger.php'),
+        'local/btiportal:managestudentfees'
+    ));
+    $ADMIN->add('localplugins', new admin_externalpage(
+        'local_btiportal_feeledger',
+        'Student fee ledger',
+        new moodle_url('/local/btiportal/fee_ledger.php'),
+        'local/btiportal:managestudentfees'
+    ));
 }

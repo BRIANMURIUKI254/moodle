@@ -562,8 +562,10 @@ class academic_course_unit_helper {
     }
 
     /**
-     * Archive a catalogue Course Unit. Never deletes the Moodle course.
-     * Curriculum relationships are detached first; the unit row is kept as archived.
+     * Permanently delete a catalogue Course Unit and its catalogue links.
+     * Never deletes the Moodle course. Refused while an intake, an open timetable
+     * session or a live student's elective choice still uses the unit; use
+     * archive() to hide a unit that must be kept.
      *
      * @return array{ok:bool,record?:array,errors?:list}
      */
@@ -573,12 +575,51 @@ class academic_course_unit_helper {
         if (!$row) {
             return ['ok' => false, 'errors' => [['field' => 'id', 'message' => 'Course unit not found']]];
         }
-        if ($DB->get_manager()->table_exists(curriculum_unit_helper::TABLE)) {
-            $DB->delete_records(curriculum_unit_helper::TABLE, ['courseunitid' => $id]);
+
+        $dbman = $DB->get_manager();
+        $blocker = '';
+        if ($dbman->table_exists('local_btiportal_intake_offering')
+            && $DB->record_exists('local_btiportal_intake_offering', ['courseunitid' => $id])) {
+            $blocker = 'Cannot delete a course unit that is used by an intake. Archive it instead.';
+        } else if ($dbman->table_exists('local_btiportal_timetable')
+            && $DB->record_exists_select(
+                'local_btiportal_timetable',
+                "courseunitid = ? AND status IN ('draft', 'published')",
+                [$id]
+            )) {
+            $blocker = 'Cannot delete a course unit that is on the timetable. Cancel those sessions first.';
+        } else if ($dbman->table_exists(elective_helper::SELECTION_TABLE)
+            && $DB->record_exists_sql(
+                'SELECT 1
+                   FROM {' . elective_helper::SELECTION_TABLE . '} sel
+                   JOIN {user} u ON u.id = sel.userid AND u.deleted = 0
+                  WHERE sel.courseunitid = ?',
+                [$id]
+            )) {
+            $blocker = 'Cannot delete a course unit that students have chosen as an elective.';
         }
-        $row->status = 'archived';
-        $row->timemodified = time();
-        $DB->update_record('local_btiportal_course_unit', $row);
-        return ['ok' => true, 'record' => self::format($row)];
+        if ($blocker !== '') {
+            return ['ok' => false, 'errors' => [['field' => 'id', 'message' => $blocker]]];
+        }
+
+        $formatted = self::format($row);
+        $links = [
+            [curriculum_unit_helper::TABLE, 'courseunitid'],
+            ['local_btiportal_course_unit_prerequisite', 'courseunitid'],
+            ['local_btiportal_course_unit_prerequisite', 'prerequisitecourseunitid'],
+            ['local_btiportal_course_unit_teacher', 'courseunitid'],
+            [elective_helper::GROUP_UNIT_TABLE, 'courseunitid'],
+            [elective_helper::SELECTION_TABLE, 'courseunitid'],
+        ];
+        $transaction = $DB->start_delegated_transaction();
+        foreach ($links as [$table, $field]) {
+            if ($dbman->table_exists($table)) {
+                $DB->delete_records($table, [$field => $id]);
+            }
+        }
+        $DB->delete_records('local_btiportal_course_unit', ['id' => $id]);
+        $transaction->allow_commit();
+
+        return ['ok' => true, 'record' => $formatted];
     }
 }

@@ -19,18 +19,40 @@ class student_semester_fees_helper {
      * @return array{programmeid:int,academicyearid:int,semesterid:int}|null
      */
     public static function resolve_current_period(int $userid): ?array {
+        global $DB;
         $raw = student_profile_helper::get_by_userid($userid);
         $programmeid = $raw ? (int)($raw['programmeid'] ?? 0) : 0;
         $resolved = academic_period_resolver::for_student($userid);
-        if ($programmeid <= 0 || empty($resolved['ready'])
-            || (int)$resolved['academicyearid'] <= 0 || (int)$resolved['semesterid'] <= 0) {
+        if ($programmeid <= 0) {
             return null;
         }
-        return [
-            'programmeid' => $programmeid,
-            'academicyearid' => (int)$resolved['academicyearid'],
-            'semesterid' => (int)$resolved['semesterid'],
-        ];
+        if (!empty($resolved['ready']) && (int)$resolved['academicyearid'] > 0
+                && (int)$resolved['semesterid'] > 0) {
+            return [
+                'programmeid' => $programmeid,
+                'academicyearid' => (int)$resolved['academicyearid'],
+                'semesterid' => (int)$resolved['semesterid'],
+            ];
+        }
+
+        // Manually admitted students can have an individually configured bill
+        // even when no intake-period calendar exists for their programme.
+        if (self::table_exists()) {
+            $manualbills = $DB->get_records('local_btiportal_student_semester_fees', [
+                'userid' => $userid,
+                'programmeid' => $programmeid,
+                'source' => 'manual_bill',
+            ], 'timemodified DESC, id DESC', 'id,academicyearid,semesterid,amount', 0, 1);
+            $manualbill = reset($manualbills);
+            if ($manualbill && (int)$manualbill->amount > 0) {
+                return [
+                    'programmeid' => $programmeid,
+                    'academicyearid' => (int)$manualbill->academicyearid,
+                    'semesterid' => (int)$manualbill->semesterid,
+                ];
+            }
+        }
+        return null;
     }
 
     public static function get_row(int $userid, int $academicyearid, int $semesterid): ?\stdClass {
@@ -60,6 +82,10 @@ class student_semester_fees_helper {
             (int)$period['academicyearid'],
             (int)$period['semesterid']
         )) {
+            $row = self::get_row($userid, (int)$period['academicyearid'], (int)$period['semesterid']);
+            if ($row && (string)$row->source === 'manual_bill' && (int)$row->amount > 0) {
+                return self::is_semester_paid($userid, (int)$period['academicyearid'], (int)$period['semesterid']);
+            }
             return student_fees_helper::get_status($userid)['status'] === student_fees_helper::STATUS_PAID;
         }
 
@@ -139,13 +165,20 @@ class student_semester_fees_helper {
         if (!empty($fee['published']) && (int)$fee['amount'] > 0) {
             $amountminor = (int)$fee['amount'];
             $currency = (string)$fee['currency'];
+        } else if ($row && (string)$row->source === 'manual_bill' && (int)$row->amount > 0) {
+            // Online checkout collects the balance; retain the full student-specific bill.
+            $amountminor = (int)$row->amount;
+            $currency = (string)$row->currency;
         }
 
         if ($row) {
+            $ismanuallybilled = (string)$row->source === 'manual_bill';
             $row->status = self::STATUS_PAID;
             $row->paid_at = $now;
-            $row->source = $source;
-            $row->reference = trim($reference);
+            if (!$ismanuallybilled) {
+                $row->source = $source;
+                $row->reference = trim($reference);
+            }
             $row->recordedby = $recordedby;
             $row->amount = (int)$amountminor;
             $row->currency = strtoupper((string)$currency);
@@ -345,6 +378,21 @@ class student_semester_fees_helper {
         $dueat = (int)$fee['due_at'];
 
         if (!$published) {
+            if ($row && (string)$row->source === 'manual_bill' && (int)$row->amount > 0) {
+                $summary = semester_credit_helper::summary($userid, (int)$period['programmeid'],
+                    (int)$period['academicyearid'], (int)$period['semesterid'],
+                    (int)$row->amount, strtoupper((string)$row->currency), $row);
+                return [
+                    'status' => strtolower($summary['status']),
+                    'amount_paid' => $summary['amount_paid'],
+                    'balance' => $summary['balance'],
+                    'paid_at' => (int)$row->paid_at,
+                    'amount' => (int)$row->amount,
+                    'currency' => strtoupper((string)$row->currency),
+                    'due_at' => (int)$row->due_at,
+                    'published' => true,
+                ];
+            }
             $legacy = student_fees_helper::get_status($userid);
             return [
                 'status' => $legacy['status'],
@@ -402,6 +450,10 @@ class student_semester_fees_helper {
             return semester_credit_helper::is_settled($row);
         }
         $fee = semester_fees_helper::compute_student_total((int)$period['programmeid'], $academicyearid, $semesterid);
+        if (empty($fee['published']) && $row && (string)$row->source === 'manual_bill') {
+            $fee['amount'] = (int)$row->amount;
+            $fee['currency'] = (string)$row->currency;
+        }
         $summary = semester_credit_helper::summary($userid, (int)$period['programmeid'], $academicyearid,
             $semesterid, (int)$fee['amount'], (string)$fee['currency'], $row);
         return $summary['status'] === 'Paid';
@@ -451,6 +503,34 @@ class student_semester_fees_helper {
         }
 
         $periods = semester_fees_helper::list_published_periods_for_programme((int)$period['programmeid']);
+        if (self::table_exists()) {
+            $manualrows = $DB->get_records('local_btiportal_student_semester_fees', [
+                'userid' => $userid,
+                'programmeid' => (int)$period['programmeid'],
+                'source' => 'manual_bill',
+            ], 'academicyearid DESC, semesterid DESC');
+            $periodkeys = [];
+            foreach ($periods as $existingperiod) {
+                $periodkeys[(int)$existingperiod['academicyearid'] . ':' . (int)$existingperiod['semesterid']] = true;
+            }
+            foreach ($manualrows as $manualrow) {
+                $key = (int)$manualrow->academicyearid . ':' . (int)$manualrow->semesterid;
+                if (isset($periodkeys[$key])) {
+                    continue;
+                }
+                $year = $DB->get_record('local_btiportal_academic_year', ['id' => (int)$manualrow->academicyearid], 'id,name', IGNORE_MISSING);
+                $semester = $DB->get_record('local_btiportal_semester', ['id' => (int)$manualrow->semesterid], 'id,name', IGNORE_MISSING);
+                $periods[] = [
+                    'academicyearid' => (int)$manualrow->academicyearid,
+                    'semesterid' => (int)$manualrow->semesterid,
+                    'academic_year' => (string)($year->name ?? ''),
+                    'semester' => (string)($semester->name ?? ''),
+                    'amount' => (int)$manualrow->amount,
+                    'currency' => (string)$manualrow->currency,
+                    'due_at' => (int)$manualrow->due_at,
+                ];
+            }
+        }
         $now = time();
         $items = [];
         $total = 0;

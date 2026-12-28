@@ -24,6 +24,9 @@ class student_delivery_plan_helper {
         fees_gate_helper::require_cleared($userid);
 
         $profile = self::resolve_placement_gaps($profile, false);
+        if (short_course_run_helper::is_short_programme((int)$profile['programmeid'])) {
+            return self::short_course_plan($userid, $profile);
+        }
         $curriculumid = student_intake_helper::effective_curriculum_id($profile);
         if ($curriculumid > 0 && $curriculumid !== (int)$profile['curriculumid']) {
             $profile['curriculumid'] = $curriculumid;
@@ -196,6 +199,85 @@ class student_delivery_plan_helper {
                 'warning' => 'Academic placement changes do not automatically remove historical Moodle learning records.',
             ],
         ];
+    }
+
+    /** Build the delivery plan for the single Moodle run attached to a short-course intake. */
+    private static function short_course_plan(int $userid, array $profile): array {
+        global $DB;
+        $intakeid = (int)($profile['programmecohortid'] ?? 0);
+        $intake = $intakeid > 0 ? programme_cohort_helper::get($intakeid) : null;
+        if (!$intake || (int)$intake['programmeid'] !== (int)$profile['programmeid']) {
+            return ['ok' => false, 'errors' => [[
+                'field' => 'programmecohortid',
+                'message' => 'A valid short-course intake must be selected before Moodle enrolment.',
+            ]]];
+        }
+        $run = short_course_run_helper::get_for_intake($intakeid);
+        $courseid = (int)($run['courseid'] ?? 0);
+        $course = $courseid > 1 ? $DB->get_record('course', ['id' => $courseid], 'id,shortname,fullname', IGNORE_MISSING) : false;
+        $blockers = [];
+        if ($courseid <= 1 || !$course) {
+            $blockers[] = [
+                'field' => 'programmecohortid',
+                'message' => 'The selected short-course intake does not have a valid Moodle course run.',
+            ];
+        }
+        if (in_array((string)($profile['academicstatus'] ?? ''), ['deferred', 'withdrawn', 'completed'], true)) {
+            $blockers[] = [
+                'field' => 'academicstatus',
+                'message' => 'Student academic status does not allow Moodle course enrolment (' . $profile['academicstatus'] . ')',
+            ];
+        }
+
+        $enrolment = null;
+        foreach (enrolment_transition_helper::list_user_enrolments($userid) as $row) {
+            if ((int)$row['courseid'] === $courseid && (!$enrolment || (int)$row['status'] === 0)) {
+                $enrolment = $row;
+            }
+        }
+        $enrolled = $enrolment && (int)$enrolment['status'] === 0;
+        $item = [
+            'courseunitid' => 0,
+            'code' => (string)($course->shortname ?? 'SHORT-COURSE'),
+            'name' => (string)($course->fullname ?? $intake['name']),
+            'requirementtype' => 'short_course',
+            'yearofstudy' => 0,
+            'semestersequence' => 0,
+            'credithours' => 0,
+            'moodlecourseid' => $courseid,
+            'moodlecoursename' => (string)($course->fullname ?? ''),
+            'moodlecourseshortname' => (string)($course->shortname ?? ''),
+            'mappingstatus' => $course ? 'mapped' : 'missing_moodle_course',
+            'enrolmentstatus' => $enrolled ? 'enrolled' : ($course ? 'not_enrolled' : 'missing_moodle_course'),
+            'enrolmentaction' => $enrolled ? 'none' : ($course ? 'enrol' : 'fix_mapping'),
+            'enrolmentid' => (int)($enrolment['enrolmentid'] ?? 0),
+            'completion' => (string)($enrolment['completion'] ?? 'unknown'),
+            'electiveselected' => 0,
+        ];
+        $summary = [
+            'expected' => 1,
+            'enrolled' => $enrolled ? 1 : 0,
+            'not_enrolled' => $enrolled || !$course ? 0 : 1,
+            'unmapped' => 0,
+            'missing_moodle_course' => $course ? 0 : 1,
+            'manual_review' => 0,
+            'completed' => 0,
+            'ended' => 0,
+            'elective_required' => 0,
+            'elective_selected' => 0,
+        ];
+
+        return ['ok' => true, 'plan' => [
+            'userid' => $userid,
+            'profile' => $profile,
+            'blockers' => $blockers,
+            'canenrol' => !$blockers,
+            'items' => [$item],
+            'summary' => $summary,
+            'electivegroups' => [],
+            'electiveincompletegroups' => 0,
+            'warning' => 'Short-course enrolment targets the Moodle run attached to the selected intake.',
+        ]];
     }
 
     /**

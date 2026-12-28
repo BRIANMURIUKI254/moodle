@@ -112,6 +112,13 @@ class fees_payment_helper {
 
         $fee = semester_fees_helper::compute_student_total($programmeid, $academicyearid, $semesterid);
         $row = student_semester_fees_helper::get_row($userid, $academicyearid, $semesterid);
+        if (empty($fee['published']) && $row && (string)$row->source === 'manual_bill'
+                && (int)$row->programmeid === $programmeid && (int)$row->amount > 0) {
+            $fee['amount'] = (int)$row->amount;
+            $fee['currency'] = strtoupper((string)$row->currency);
+            $fee['due_at'] = (int)$row->due_at;
+            $fee['published'] = true;
+        }
         $summary = semester_credit_helper::summary($userid, $programmeid, $academicyearid, $semesterid,
             (int)$fee['amount'], (string)$fee['currency'], $row);
         return [
@@ -431,6 +438,12 @@ class fees_payment_helper {
 
     private static function paid_for_attempt(\stdClass $attempt): bool {
         $feetype = strtolower(trim((string)($attempt->feetype ?? '')));
+        if ($feetype === 'short_tuition') {
+            global $DB;
+            return $DB->record_exists('local_btiportal_fees_payment_attempt', [
+                'id' => $attempt->id, 'status' => self::STATUS_SUCCESS,
+            ]);
+        }
         if ($feetype === admissions_payment_helper::FEE_REGISTRATION
             || $feetype === admissions_payment_helper::FEE_COURSE) {
             $app = admissions_application_helper::get_by_reference(
@@ -483,6 +496,12 @@ class fees_payment_helper {
         }
 
         $feetype = strtolower(trim((string)($attempt->feetype ?? '')));
+        if ($feetype === 'short_tuition') {
+            if ($attempt->status !== self::STATUS_SUCCESS) {
+                self::mark_attempt($reference, self::STATUS_SUCCESS);
+            }
+            return ['ok' => true, 'accepted' => true, 'already' => $attempt->status === self::STATUS_SUCCESS];
+        }
         if ($feetype === admissions_payment_helper::FEE_REGISTRATION
             || $feetype === admissions_payment_helper::FEE_COURSE) {
             if ($attempt->status === self::STATUS_SUCCESS) {

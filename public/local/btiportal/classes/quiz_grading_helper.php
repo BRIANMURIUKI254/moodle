@@ -507,10 +507,8 @@ class quiz_grading_helper {
             if (!$hasmetadata) {
                 return null;
             }
-            if ((int)$record->metaunitid !== 0) {
-                return null;
-            }
-            return ['assessmenttype' => $assessmenttype, 'unitid' => 0];
+            $unitid = (int)$record->metaunitid;
+            return $unitid >= 0 ? ['assessmenttype' => $assessmenttype, 'unitid' => $unitid] : null;
         }
 
         $unitid = $hasmetadata
@@ -794,7 +792,27 @@ class quiz_grading_helper {
                 return \question_utils::to_plain_text($answer, $format, ['para' => false]);
             }
         }
-        return (string)($questionattempt->get_response_summary() ?? '');
+        $summary = $questionattempt->get_response_summary();
+        if ($summary !== null && trim((string)$summary) !== '') {
+            return (string)$summary;
+        }
+
+        // Older portal builds submitted the answer record id for single
+        // multiple-choice questions, while Moodle expects the shuffled
+        // answer position. Recover those stored answers for lecturer review.
+        if ($question->get_type_name() === 'multichoice'
+                && !($question instanceof \qtype_multichoice_multi_question)) {
+            $answerid = (int)$questionattempt->get_last_qt_var('answer', 0);
+            if ($answerid > 0 && isset($question->answers[$answerid])) {
+                $answer = $question->answers[$answerid];
+                return \question_utils::to_plain_text(
+                    (string)$answer->answer,
+                    (int)$answer->answerformat,
+                    ['para' => false]
+                );
+            }
+        }
+        return '';
     }
 
     /**

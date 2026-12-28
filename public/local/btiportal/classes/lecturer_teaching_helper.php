@@ -479,7 +479,7 @@ class lecturer_teaching_helper {
     }
 
     /**
-     * List visible Moodle programme courses for programmes where the lecturer
+     * List Moodle programme courses for programmes where the lecturer
      * has at least one active BTI Course Unit teaching assignment.
      *
      * Programme mapping uses local_btiportal_programme.containercourseid.
@@ -511,7 +511,6 @@ class lecturer_teaching_helper {
                    AND cu.programmeid > 0
                    AND p.status = 'active'
                    AND c.id > 1
-                   AND c.visible = 1
               ORDER BY p.name ASC, p.code ASC";
 
         $rows = $DB->get_records_sql($sql, ['userid' => $userid], 0,
@@ -560,8 +559,7 @@ class lecturer_teaching_helper {
                 AND cu.programmeid > 0
                 AND p.status = 'active'
                 AND c.id = :courseid
-                AND c.id > 1
-                AND c.visible = 1",
+                AND c.id > 1",
             ['userid' => $userid, 'courseid' => $courseid]
         );
     }
@@ -593,6 +591,13 @@ class lecturer_teaching_helper {
             return false;
         }
 
+        // Short-course assignments are represented by a published timetable
+        // session tied to the exact short-course run, rather than an intake
+        // offering/course-unit teacher row.
+        if (self::user_teaches_short_course($userid, $courseid)) {
+            return true;
+        }
+
         $offering = intake_offering_helper::get_for_course($courseid);
         if ($offering) {
             return $DB->record_exists('local_btiportal_course_unit_teacher', [
@@ -610,8 +615,10 @@ class lecturer_teaching_helper {
      * @throws \moodle_exception
      */
     public static function require_moodle_course_teacher(int $userid, int $courseid): void {
-        $offering = intake_offering_helper::get_for_course($courseid);
-        if (!$offering || intake_offering_helper::is_master_course($courseid)) {
+        global $DB;
+        if ($courseid <= SITEID
+                || !$DB->record_exists('course', ['id' => $courseid])
+                || intake_offering_helper::is_master_course($courseid)) {
             throw new \moodle_exception('notcourseteacher', 'local_btiportal');
         }
         if (is_siteadmin($userid)) {
@@ -753,7 +760,12 @@ class lecturer_teaching_helper {
      *
      * @return array{ok:bool,record?:array,errors?:list}
      */
-    public static function assign_moodle_course(int $userid, int $courseid, string $roleshortname = 'editingteacher'): array {
+    public static function assign_moodle_course(
+        int $userid,
+        int $courseid,
+        string $roleshortname = 'editingteacher',
+        int $shortcourseintakeid = 0
+    ): array {
         global $DB;
 
         $roleshortname = strtolower(trim($roleshortname));
@@ -772,7 +784,20 @@ class lecturer_teaching_helper {
             'userid' => $userid,
             'status' => 'active',
         ]);
-        if (!$unitassigned && !self::user_teaches_short_course($userid, $courseid)) {
+        $assignedshortintake = false;
+        if ($shortcourseintakeid > 0) {
+            $intake = programme_cohort_helper::get($shortcourseintakeid);
+            $run = short_course_run_helper::get_for_intake($shortcourseintakeid);
+            $assignedshortintake = $intake
+                && short_course_run_helper::is_short_programme((int)$intake['programmeid'])
+                && (int)($run['courseid'] ?? 0) === $courseid
+                && (int)($intake['moodlecohortid'] ?? 0) > 0
+                && $DB->record_exists('cohort_members', [
+                    'cohortid' => (int)$intake['moodlecohortid'],
+                    'userid' => $userid,
+                ]);
+        }
+        if (!$unitassigned && !self::user_teaches_short_course($userid, $courseid) && !$assignedshortintake) {
             return ['ok' => false, 'errors' => [[
                 'field' => 'courseid',
                 'message' => 'Create an active teacher assignment on this intake offering before enrolling the lecturer',

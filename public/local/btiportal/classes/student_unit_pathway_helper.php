@@ -26,26 +26,69 @@ class student_unit_pathway_helper {
         ];
 
         $profile = student_profile_helper::get_by_userid($userid);
-        if (!$profile || (int)($profile['curriculumid'] ?? 0) <= 0) {
+        if (!$profile) {
             return $empty;
         }
 
         $profile = student_delivery_plan_helper::resolve_placement_gaps($profile, false);
-        $curriculumid = (int)$profile['curriculumid'];
-        $period = academic_period_resolver::for_student($userid);
-        if (empty($period['ready'])) {
+        // Intake curriculum overrides are valid placement for semester-based
+        // students even when the legacy profile curriculum field is empty.
+        $curriculumid = student_intake_helper::effective_curriculum_id($profile);
+        // Older student profiles may not have had curriculumid persisted. Use
+        // the same programme default as admissions so their curriculum remains
+        // visible instead of returning an empty pathway.
+        if ($curriculumid <= 0) {
+            $programmeid = (int)($profile['programmeid'] ?? 0);
+            if ($programmeid > 0 && !short_course_run_helper::is_short_programme($programmeid)) {
+                $curriculumid = self::default_curriculum_id($programmeid);
+            }
+        }
+        if ($curriculumid <= 0) {
             return $empty;
         }
-        $yearnumber = (int)$period['yearofstudy'];
-        $semesternumber = (int)$period['semestersequence'];
+        $profile['curriculumid'] = $curriculumid;
         global $DB;
 
         $tree = curriculum_delivery_helper::get_curriculum_delivery($curriculumid);
         if (empty($tree['ok']) || empty($tree['record']['years'])) {
-            return array_merge($empty, [
-                'currentyear' => $yearnumber,
-                'currentsemester' => $semesternumber,
-            ]);
+            return $empty;
+        }
+
+        $period = academic_period_resolver::for_student($userid);
+        $yearnumber = (int)($period['yearofstudy'] ?? 0);
+        $semesternumber = (int)($period['semestersequence'] ?? 0);
+        if (empty($period['ready'])) {
+            // An institutional period may be missing while the student's
+            // curriculum placement already specifies Year and Semester.
+            // Use that placement for assessment entitlement and progress.
+            $placementyear = $DB->get_record('local_btiportal_curriculum_year', [
+                'id' => (int)($profile['curriculumyearid'] ?? 0),
+                'curriculumid' => $curriculumid,
+            ], 'id,yearnumber', IGNORE_MISSING);
+            $placementsemester = $placementyear
+                ? $DB->get_record('local_btiportal_curriculum_semester', [
+                    'id' => (int)($profile['curriculumsemesterid'] ?? 0),
+                    'curriculumyearid' => (int)$placementyear->id,
+                ], 'id,semesternumber', IGNORE_MISSING)
+                : false;
+            if ($placementyear && $placementsemester) {
+                $yearnumber = (int)$placementyear->yearnumber;
+                $semesternumber = (int)$placementsemester->semesternumber;
+            } else {
+                // Keep curriculum visibility even when neither calendar nor
+                // curriculum placement identifies the student's current term.
+                $upcoming = [];
+                foreach ($tree['record']['years'] as $year) {
+                    $yn = (int)($year['yearnumber'] ?? 0);
+                    foreach ($year['semesters'] ?? [] as $sem) {
+                        $sn = (int)($sem['semesternumber'] ?? 0);
+                        foreach ($sem['courseunits'] ?? [] as $unit) {
+                            $upcoming[] = self::format_unit($unit, $yn, $sn, $year, $sem);
+                        }
+                    }
+                }
+                return array_merge($empty, ['upcoming' => $upcoming]);
+            }
         }
 
         $current = [];
@@ -77,6 +120,26 @@ class student_unit_pathway_helper {
             'currentyear' => $yearnumber,
             'currentsemester' => $semesternumber,
         ];
+    }
+
+    private static function default_curriculum_id(int $programmeid): int {
+        global $DB;
+        if ($programmeid <= 0) {
+            return 0;
+        }
+        $curricula = $DB->get_records(
+            'local_btiportal_curriculum',
+            ['programmeid' => $programmeid, 'status' => 'active'],
+            'id DESC',
+            'id',
+            0,
+            1
+        );
+        if ($curricula) {
+            return (int)reset($curricula)->id;
+        }
+        $any = $DB->get_records('local_btiportal_curriculum', ['programmeid' => $programmeid], 'id DESC', 'id', 0, 1);
+        return $any ? (int)reset($any)->id : 0;
     }
 
     /**
