@@ -4,10 +4,11 @@ services:
     container_name: moodle-db
     restart: unless-stopped
     environment:
-      MARIADB_ROOT_PASSWORD: rootpass123
+      # Set both passwords in a private .env file next to this one. Never commit them.
+      MARIADB_ROOT_PASSWORD: ${MOODLE_DB_ROOT_PASSWORD:?set it in .env}
       MARIADB_DATABASE: moodle
       MARIADB_USER: moodleuser
-      MARIADB_PASSWORD: moodlepass123
+      MARIADB_PASSWORD: ${MOODLE_DB_PASSWORD:?set it in .env}
     volumes:
       - db_data:/var/lib/mysql
     command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --innodb-file-per-table=1
