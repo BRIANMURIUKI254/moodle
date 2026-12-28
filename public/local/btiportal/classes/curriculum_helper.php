@@ -164,7 +164,15 @@ class curriculum_helper {
         }
         // Course Units are shared catalogue records. Deleting a curriculum only
         // detaches relationships — it must never delete Course Units or Moodle courses.
-        if ($DB->record_exists('local_btiportal_student_profile', ['curriculumid' => $id])) {
+        // Profiles outlive deleted Moodle accounts and are hidden from the student
+        // directory, so only live accounts may block the delete.
+        if ($DB->record_exists_sql(
+            "SELECT 1
+               FROM {local_btiportal_student_profile} sp
+               JOIN {user} u ON u.id = sp.userid AND u.deleted = 0
+              WHERE sp.curriculumid = ?",
+            [$id]
+        )) {
             return [
                 'ok' => false,
                 'errors' => [[
@@ -179,7 +187,13 @@ class curriculum_helper {
             $groups = $DB->get_records(elective_helper::GROUP_TABLE, ['curriculumid' => $id], '', 'id');
             foreach ($groups as $group) {
                 $gid = (int)$group->id;
-                if ($DB->record_exists(elective_helper::SELECTION_TABLE, ['electivegroupid' => $gid])) {
+                if ($DB->record_exists_sql(
+                    'SELECT 1
+                       FROM {' . elective_helper::SELECTION_TABLE . '} sel
+                       JOIN {user} u ON u.id = sel.userid AND u.deleted = 0
+                      WHERE sel.electivegroupid = ?',
+                    [$gid]
+                )) {
                     return [
                         'ok' => false,
                         'errors' => [[
