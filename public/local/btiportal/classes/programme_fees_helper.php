@@ -165,15 +165,17 @@ class programme_fees_helper {
         $duration = 0.0;
         $durationunit = 'years';
         $accreditation = '';
+        $awardtype = '';
         if ($programmeid > 0) {
             $prow = $DB->get_record(
                 'local_btiportal_programme',
                 ['id' => $programmeid],
-                'duration, durationunit, accreditation',
+                'duration, durationunit, accreditation, awardtype',
                 IGNORE_MISSING
             );
             if ($prow) {
                 $accreditation = trim((string)($prow->accreditation ?? ''));
+                $awardtype = trim((string)($prow->awardtype ?? ''));
                 $duration = (float)($prow->duration ?? 0);
                 $durationunit = strtolower(trim((string)($prow->durationunit ?? 'years')));
                 if ($durationunit === '') {
@@ -199,6 +201,7 @@ class programme_fees_helper {
             'name' => $name,
             'status' => $status,
             'accreditation' => $accreditation,
+            'awardtype' => $awardtype,
             'currency' => $currency,
             'feeAmount' => self::format_display_amount($fees['tuition'], $currency),
             'registrationFee' => self::format_display_amount($fees['registration'], $currency),
