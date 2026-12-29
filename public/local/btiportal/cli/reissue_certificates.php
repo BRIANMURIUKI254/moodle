@@ -26,7 +26,7 @@ if ($options['help'] || (!$options['all'] && empty($options['courseid']) && empt
     cli_writeln('  --courseid=N   Limit to one course');
     cli_writeln('  --userid=N     Limit to one user');
     cli_writeln('  --all          Re-issue every stored certificate');
-    cli_writeln('  --portalurl=U  Portal origin for QR links (e.g. http://localhost:8080)');
+    cli_writeln('  --portalurl=U  Portal origin for QR links (default: the live portal)');
     exit(0);
 }
 
@@ -58,9 +58,6 @@ $ok = 0;
 $fail = 0;
 
 $portalurl = trim((string)($options['portalurl'] ?? ''));
-if ($portalurl === '') {
-    $portalurl = 'http://localhost:8080';
-}
 
 foreach ($targets as [$userid, $courseid, $oldid]) {
     cli_writeln("Re-issuing id={$oldid} user={$userid} course={$courseid}…");

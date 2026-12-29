@@ -835,14 +835,8 @@ class content_helper {
         require_once($CFG->libdir . '/filelib.php');
 
         $certid = 'BTI-' . preg_replace('/\s+/', '', $course->shortname) . '-' . $id;
-        $verifyurl = self::certificate_verify_url(
-            $portalbaseurl,
-            $studentname,
-            $awardname,
-            $awardcode,
-            $completedat,
-            $certid,
-            $accreditation
+        $verifycode = certificate_verify_helper::code(
+            $DB->get_record('local_btiportal_certificate', ['id' => $id], '*', MUST_EXIST)
         );
 
         $pdfbytes = certificate_pdf_helper::render([
@@ -851,7 +845,8 @@ class content_helper {
             'coursecode' => $awardcode,
             'certid' => $certid,
             'completedat' => $completedat,
-            'verifyurl' => $verifyurl,
+            'verifycode' => $verifycode,
+            'verifyurl' => certificate_verify_helper::url($verifycode, $portalbaseurl),
             'accreditation' => $accreditation,
         ]);
         $filename = 'certificate-' . $course->shortname . '-' . $userid . '-v2.pdf';
@@ -1019,37 +1014,6 @@ class content_helper {
             return !intake_offering_helper::is_master_course((int)$record->courseid);
         });
         return array_map([self::class, 'format_certificate'], array_values($records));
-    }
-
-    /**
-     * Public portal URL encoded into certificate QR codes.
-     */
-    public static function certificate_verify_url(
-        string $portalbaseurl,
-        string $studentname,
-        string $coursename,
-        string $coursecode,
-        int $completedat,
-        string $certid,
-        string $accreditation = ''
-    ): string {
-        $base = trim($portalbaseurl);
-        if ($base === '') {
-            $base = get_config('local_btiportal', 'portalbaseurl') ?: 'http://localhost:8080';
-        }
-        $base = rtrim($base, '/');
-        $payload = [
-            't' => 'cert',
-            'n' => $studentname,
-            'c' => $coursename,
-            'code' => $coursecode,
-            'd' => $completedat,
-            'id' => $certid,
-            'a' => $accreditation,
-        ];
-        $json = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        $b64 = rtrim(strtr(base64_encode($json), '+/', '-_'), '=');
-        return $base . '/verify/certificate?p=' . $b64;
     }
 
     private static function format_certificate(\stdClass $r): array {

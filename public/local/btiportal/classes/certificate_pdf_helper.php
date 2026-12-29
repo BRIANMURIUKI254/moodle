@@ -62,6 +62,7 @@ class certificate_pdf_helper {
      *   coursecode:string,
      *   certid:string,
      *   completedat:int,
+     *   verifycode?:string,
      *   verifyurl?:string,
      *   accreditation?:string
      * } $data
@@ -134,6 +135,20 @@ class certificate_pdf_helper {
             $pdf->MultiCell(174, $size * 0.45, $accreditation['text'], 0, 'C');
         }
 
+        $verifycode = (string)($data['verifycode'] ?? '');
+        $verifyurl = (string)($data['verifyurl'] ?? '');
+        if ($verifycode !== '' && $verifyurl !== '') {
+            // White space between the signature and the seal.
+            $pdf->write2DBarcode($verifyurl, 'QRCODE,M', 100, 145, 20, 20, ['border' => false, 'padding' => 0, 'fgcolor' => self::BLACK]);
+            $pdf->SetFont('helvetica', 'B', 6.5);
+            $pdf->SetXY(95, 166);
+            $pdf->Cell(30, 3, $verifycode, 0, 1, 'C');
+            $pdf->SetFont('helvetica', '', 5);
+            $pdf->SetXY(95, 169);
+            $address = preg_replace('~^https?://|\?.*$~', '', $verifyurl);
+            $pdf->MultiCell(30, 2.2, "Check this code at\n" . preg_replace('~/~', "\n/", $address, 1), 0, 'C');
+        }
+
         return $pdf->Output('', 'S');
     }
 
@@ -200,7 +215,12 @@ class certificate_pdf_helper {
     }
 
     private static function award_date_prose(int $timestamp): string {
-        return 'Awarded on ' . userdate($timestamp, '%d %B %Y', 99, false);
+        return 'Awarded on ' . self::award_date($timestamp);
+    }
+
+    /** Date as printed. Site time zone, so the certificate and its online check always agree. */
+    public static function award_date(int $timestamp): string {
+        return userdate($timestamp, '%d %B %Y', \core_date::get_server_timezone(), false);
     }
 
     private static function ordinal_word(int $day): string {
