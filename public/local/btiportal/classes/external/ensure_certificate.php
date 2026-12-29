@@ -14,7 +14,7 @@ class ensure_certificate extends external_api {
     public static function execute_parameters(): external_function_parameters {
         return new external_function_parameters([
             'courseid' => new external_value(PARAM_INT, 'Course id'),
-            'portalbaseurl' => new external_value(PARAM_TEXT, 'Portal origin for QR verify links', VALUE_DEFAULT, ''),
+            'portalbaseurl' => new external_value(PARAM_TEXT, 'Ignored, kept so older portals can still call this', VALUE_DEFAULT, ''),
         ]);
     }
 
@@ -29,7 +29,8 @@ class ensure_certificate extends external_api {
             'portalbaseurl' => $portalbaseurl,
         ]);
 
-        $cert = content_helper::ensure_certificate_for_course((int)$USER->id, $courseid, $portalbaseurl);
+        // The address in the QR code is never taken from the student's request.
+        $cert = content_helper::ensure_certificate_for_course((int)$USER->id, $courseid);
         if (!$cert) {
             return [
                 'issued' => false,

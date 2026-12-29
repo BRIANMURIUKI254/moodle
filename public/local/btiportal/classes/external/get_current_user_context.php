@@ -53,6 +53,7 @@ class get_current_user_context extends external_api {
             'isdepartmentleader' => !empty($leadership),
             'primaryleadershipdepartmentid' => $primarydeptid,
             'leadershipdepartments' => $leadership,
+            'cardcode' => \local_btiportal\card_verify_helper::code((int)$USER->id),
         ];
     }
 
@@ -69,6 +70,7 @@ class get_current_user_context extends external_api {
                 new external_single_structure(department_auth_helper::leadership_structure_keys()),
                 'Active Department Leader assignments'
             ),
+            'cardcode' => new external_value(PARAM_TEXT, 'Code for the QR on this user\'s own ID card', VALUE_DEFAULT, ''),
         ]);
     }
 }

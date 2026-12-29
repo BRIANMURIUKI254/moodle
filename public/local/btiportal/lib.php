@@ -42,7 +42,12 @@ function local_btiportal_pluginfile($course, $cm, $context, $filearea, $args, $f
         return false;
     }
 
-    require_login();
+    // Covers of active programmes are advertised on the public website, so they need no login.
+    $publiccover = $filearea === 'programmeimage' && $args
+        && $DB->record_exists('local_btiportal_programme', ['id' => (int)$args[0], 'status' => 'active']);
+    if (!$publiccover) {
+        require_login();
+    }
 
     $itemid = (int)array_shift($args);
     $filename = array_pop($args);

@@ -157,6 +157,35 @@ class programme_fees_helper {
         return $symbol . number_format($major, ($minorunits % 100 === 0 ? 0 : 2));
     }
 
+    /** Plain text for the public website; line breaks are kept. */
+    private static function plain_text(string $html): string {
+        $text = preg_replace('#<br\s*/?>|</p>|</li>#i', "\n", $html);
+        return trim(html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    }
+
+    /**
+     * Names of the active units in the programme's active curriculum, in teaching order.
+     *
+     * @return list<string>
+     */
+    private static function website_unit_names(int $programmeid): array {
+        global $DB;
+        $curricula = $DB->get_records('local_btiportal_curriculum',
+            ['programmeid' => $programmeid, 'status' => 'active'], 'id DESC', 'id', 0, 1);
+        if (!$curricula) {
+            return [];
+        }
+        $units = $DB->get_records_sql(
+            "SELECT a.id, cu.name
+               FROM {local_btiportal_curriculum_unit} a
+               JOIN {local_btiportal_course_unit} cu ON cu.id = a.courseunitid
+              WHERE a.curriculumid = :curriculumid AND cu.status = :status
+           ORDER BY a.yearofstudy ASC, a.semestersequence ASC, a.sortorder ASC, a.id ASC",
+            ['curriculumid' => (int)reset($curricula)->id, 'status' => 'active']
+        );
+        return array_values(array_map(static fn($unit): string => self::plain_text((string)$unit->name), $units));
+    }
+
     /** @return array Website programme fee block */
     public static function format_for_website(int $programmeid, string $code, string $name, string $status): array {
         global $DB;
@@ -166,16 +195,18 @@ class programme_fees_helper {
         $durationunit = 'years';
         $accreditation = '';
         $awardtype = '';
+        $description = '';
         if ($programmeid > 0) {
             $prow = $DB->get_record(
                 'local_btiportal_programme',
                 ['id' => $programmeid],
-                'duration, durationunit, accreditation, awardtype',
+                'duration, durationunit, accreditation, awardtype, description',
                 IGNORE_MISSING
             );
             if ($prow) {
                 $accreditation = trim((string)($prow->accreditation ?? ''));
                 $awardtype = trim((string)($prow->awardtype ?? ''));
+                $description = self::plain_text((string)($prow->description ?? ''));
                 $duration = (float)($prow->duration ?? 0);
                 $durationunit = strtolower(trim((string)($prow->durationunit ?? 'years')));
                 if ($durationunit === '') {
@@ -202,6 +233,9 @@ class programme_fees_helper {
             'status' => $status,
             'accreditation' => $accreditation,
             'awardtype' => $awardtype,
+            'description' => $description,
+            'units' => self::website_unit_names($programmeid),
+            'coverurl' => image_helper::public_programme_cover_url($programmeid),
             'currency' => $currency,
             'feeAmount' => self::format_display_amount($fees['tuition'], $currency),
             'registrationFee' => self::format_display_amount($fees['registration'], $currency),
