@@ -21,14 +21,37 @@ class certificate_verify_helper {
         return $secret;
     }
 
-    private static function hash(\stdClass $record, string $secret): string {
-        $data = implode('|', [(int)$record->id, (int)$record->userid, (int)$record->courseid, (int)$record->timecreated]);
-        return strtoupper(substr(hash_hmac('sha256', $data, $secret), 0, self::LENGTH));
+    /** Keyed hash of the data in groups of four, or empty when no key exists yet. */
+    public static function sign(string $data, bool $create = false): string {
+        $secret = self::secret($create);
+        if ($secret === '') {
+            return '';
+        }
+        $hash = strtoupper(substr(hash_hmac('sha256', $data, $secret), 0, self::LENGTH));
+        return implode('-', str_split($hash, 4));
+    }
+
+    /** @return array{0:int,1:string} Record id and key from a typed code, or [0, '']. */
+    public static function parse(string $code): array {
+        if (!preg_match('/^\s*(\d{1,10})\s*-([0-9A-F\s-]{1,40})$/i', $code, $m)) {
+            return [0, ''];
+        }
+        $key = strtoupper((string)preg_replace('/[^0-9A-F]/i', '', $m[2]));
+        return strlen($key) === self::LENGTH ? [(int)$m[1], $key] : [0, ''];
+    }
+
+    public static function matches(string $data, string $key): bool {
+        $expected = str_replace('-', '', self::sign($data));
+        return $expected !== '' && hash_equals($expected, $key);
+    }
+
+    private static function data(\stdClass $record): string {
+        return implode('|', [(int)$record->id, (int)$record->userid, (int)$record->courseid, (int)$record->timecreated]);
     }
 
     /** Code printed on the certificate, e.g. 12-A1B2-C3D4-E5F6. */
     public static function code(\stdClass $record): string {
-        return (int)$record->id . '-' . implode('-', str_split(self::hash($record, self::secret(true)), 4));
+        return (int)$record->id . '-' . self::sign(self::data($record), true);
     }
 
     public static function url(string $code, string $portalbaseurl = ''): string {
@@ -40,15 +63,8 @@ class certificate_verify_helper {
     /** The certificate record for a code, or null when the code is not genuine. */
     public static function find(string $code): ?\stdClass {
         global $DB;
-        if (!preg_match('/^\s*(\d{1,10})\s*-([0-9A-F\s-]{1,40})$/i', $code, $m)) {
-            return null;
-        }
-        $given = strtoupper((string)preg_replace('/[^0-9A-F]/i', '', $m[2]));
-        $secret = self::secret(false);
-        if ($secret === '' || strlen($given) !== self::LENGTH) {
-            return null;
-        }
-        $record = $DB->get_record('local_btiportal_certificate', ['id' => (int)$m[1]]);
-        return $record && hash_equals(self::hash($record, $secret), $given) ? $record : null;
+        [$id, $key] = self::parse($code);
+        $record = $id > 0 ? $DB->get_record('local_btiportal_certificate', ['id' => $id]) : false;
+        return $record && self::matches(self::data($record), $key) ? $record : null;
     }
 }
