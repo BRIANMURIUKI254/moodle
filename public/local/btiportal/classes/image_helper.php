@@ -100,6 +100,27 @@ class image_helper {
     }
 
     /**
+     * Token-free link to a programme cover, or empty string. Only opens without a
+     * login while the programme is active (see local_btiportal_pluginfile).
+     */
+    public static function public_programme_cover_url(int $programmeid): string {
+        $context = \context_system::instance();
+        $files = get_file_storage()->get_area_files(
+            $context->id, 'local_btiportal', self::AREA_PROGRAMME, $programmeid, 'filename', false
+        );
+        $stored = reset($files);
+        if (!$stored) {
+            return '';
+        }
+        $url = \moodle_url::make_pluginfile_url(
+            $context->id, 'local_btiportal', self::AREA_PROGRAMME, $programmeid, '/', $stored->get_filename()
+        );
+        // A new picture gets a new link, so browsers never keep showing the old one.
+        $url->param('rev', substr($stored->get_contenthash(), 0, 10));
+        return $url->out(false);
+    }
+
+    /**
      * Course cover + unit covers for one Moodle course.
      *
      * Prefers dedicated portal course/unit covers; falls back to programme /

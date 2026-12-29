@@ -235,6 +235,7 @@ class programme_fees_helper {
             'awardtype' => $awardtype,
             'description' => $description,
             'units' => self::website_unit_names($programmeid),
+            'coverurl' => image_helper::public_programme_cover_url($programmeid),
             'currency' => $currency,
             'feeAmount' => self::format_display_amount($fees['tuition'], $currency),
             'registrationFee' => self::format_display_amount($fees['registration'], $currency),
