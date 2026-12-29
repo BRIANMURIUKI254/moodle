@@ -29,10 +29,10 @@ class student_graduation_helper {
             if (!$run || !$app || (int)$app->assignedcohortid !== (int)$intake['id']) {
                 $issues[] = 'Short-course intake or admission record missing.';
             } else {
-                $paid = short_course_run_helper::paid_for_application(
+                $paid = short_course_payment_helper::total_paid(
                     $userid, $app->applicationreference, (int)$intake['id'], $run['currency']
                 );
-                if ((int)$run['totalfeeamount'] <= 0 || $paid['paid'] < (int)$run['totalfeeamount']) {
+                if ((int)$run['totalfeeamount'] <= 0 || $paid < (int)$run['totalfeeamount']) {
                     $issues[] = 'The short-course balance is not fully paid. Finance must resolve it first.';
                 }
                 $courses[] = ['name' => $intake['name'], 'courseid' => (int)$run['courseid']];

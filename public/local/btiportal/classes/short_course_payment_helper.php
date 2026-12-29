@@ -67,6 +67,13 @@ class short_course_payment_helper {
             'deposit_amount' => $run['depositamount']];
     }
 
+    /** Everything confirmed for one intake: admissions, portal and offline payments. */
+    public static function total_paid(int $userid, string $applicationreference, int $intakeid, string $currency): int {
+        return (int)short_course_run_helper::paid_for_application($userid, $applicationreference, $intakeid, $currency)['paid']
+            + self::online_credit($userid, $intakeid, $currency)
+            + self::credit($userid, $intakeid, $currency);
+    }
+
     /** Confirmed student-initiated short-course payments in the intake currency. */
     public static function online_credit(int $userid, int $intakeid, string $currency): int {
         global $DB;
