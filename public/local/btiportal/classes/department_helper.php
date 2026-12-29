@@ -147,7 +147,7 @@ class department_helper {
                 ]],
             ];
         }
-        if ($DB->record_exists('local_btiportal_lecturer_dept', ['departmentid' => $id])) {
+        if (lecturer_department_helper::list(null, $id)) {
             return [
                 'ok' => false,
                 'errors' => [[

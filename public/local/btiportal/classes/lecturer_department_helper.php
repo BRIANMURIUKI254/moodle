@@ -237,7 +237,8 @@ class lecturer_department_helper {
     public static function list(?int $targetuserid = null, ?int $departmentid = null, ?string $status = null): array {
         global $DB;
         $params = [];
-        $where = '1=1';
+        // Deleting an account leaves its membership behind; never offer it again.
+        $where = 'userid IN (SELECT id FROM {user} WHERE deleted = 0)';
         if ($targetuserid !== null && $targetuserid > 0) {
             $where .= ' AND userid = :userid';
             $params['userid'] = $targetuserid;
