@@ -799,7 +799,8 @@ class content_helper {
 
         $programme = $DB->get_record('local_btiportal_programme', [
             'id' => (int)$profile['programmeid'],
-        ], 'id,name,code,awardtype', MUST_EXIST);
+        ], '*', MUST_EXIST);
+        $accreditation = trim((string)($programme->accreditation ?? ''));
         $awardname = certificate_pdf_helper::programme_award_name(
             (string)$programme->name,
             (string)($programme->awardtype ?? '')
@@ -840,7 +841,8 @@ class content_helper {
             $awardname,
             $awardcode,
             $completedat,
-            $certid
+            $certid,
+            $accreditation
         );
 
         $pdfbytes = certificate_pdf_helper::render([
@@ -850,6 +852,7 @@ class content_helper {
             'certid' => $certid,
             'completedat' => $completedat,
             'verifyurl' => $verifyurl,
+            'accreditation' => $accreditation,
         ]);
         $filename = 'certificate-' . $course->shortname . '-' . $userid . '-v2.pdf';
         $filename = clean_filename($filename);
@@ -1027,7 +1030,8 @@ class content_helper {
         string $coursename,
         string $coursecode,
         int $completedat,
-        string $certid
+        string $certid,
+        string $accreditation = ''
     ): string {
         $base = trim($portalbaseurl);
         if ($base === '') {
@@ -1041,6 +1045,7 @@ class content_helper {
             'code' => $coursecode,
             'd' => $completedat,
             'id' => $certid,
+            'a' => $accreditation,
         ];
         $json = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $b64 = rtrim(strtr(base64_encode($json), '+/', '-_'), '=');

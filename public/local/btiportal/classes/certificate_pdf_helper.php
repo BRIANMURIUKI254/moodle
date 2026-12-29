@@ -31,13 +31,39 @@ class certificate_pdf_helper {
     }
 
     /**
+     * What the certificate may say about accreditation, from the text saved on the programme.
+     * The NITA logo is only used when that text names NITA. Keep in step with
+     * certificateAccreditation() in the portal's certificateText.ts.
+     *
+     * @return array{nita:bool,text:string}
+     */
+    public static function accreditation(string $saved): array {
+        $saved = html_entity_decode(strip_tags($saved), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $saved = trim((string)preg_replace('/\s+/u', ' ', $saved));
+        if ($saved === '' || preg_match('~^(?:[-–—.]+|n/?a|nil|none|no|not\b.*|no\b.*|pending\b.*|unaccredited|tbd|tba)$~iu', $saved)) {
+            return ['nita' => false, 'text' => ''];
+        }
+        $names = '/\bNITA\b|\bNational Industrial Training Authority\b/iu';
+        $nita = (bool)preg_match($names, $saved);
+        if ($nita) {
+            $rest = preg_replace([$names, '/\b(?:accredited|accreditation|by|the|kenya)\b/iu', '/[^\p{L}\p{N}]+/u'], '', $saved);
+            if ($rest === '') {
+                return ['nita' => true, 'text' => ''];
+            }
+        }
+        $text = preg_match('/\baccredit/iu', $saved) ? $saved : 'Accredited by ' . $saved;
+        return ['nita' => $nita, 'text' => $text];
+    }
+
+    /**
      * @param array{
      *   studentname:string,
      *   coursename:string,
      *   coursecode:string,
      *   certid:string,
      *   completedat:int,
-     *   verifyurl?:string
+     *   verifyurl?:string,
+     *   accreditation?:string
      * } $data
      */
     public static function render(array $data): string {
@@ -49,6 +75,7 @@ class certificate_pdf_helper {
         $course = self::award_title((string)$data['coursename'], (string)$data['coursecode']);
         $certid = (string)$data['certid'];
         $completedat = (int)$data['completedat'];
+        $accreditation = self::accreditation((string)($data['accreditation'] ?? ''));
 
         $pdf = new \pdf('L', 'mm', 'A4', true, 'UTF-8', false);
         $pdf->setPrintHeader(false);
@@ -60,7 +87,7 @@ class certificate_pdf_helper {
         $w = 297.0;
         $h = 210.0;
 
-        $template = self::template_path();
+        $template = self::template_path($accreditation['nita']);
         if ($template) {
             $pdf->Image($template, 0, 0, $w, $h, '', '', '', false, 300);
         } else {
@@ -95,12 +122,24 @@ class certificate_pdf_helper {
         $prose = self::award_date_prose($completedat);
         $pdf->MultiCell(201, 5, $prose, 0, 'C');
 
+        if ($accreditation['text'] !== '') {
+            // Stay between the award date and the seal, however long the text is.
+            $size = 11.0;
+            $pdf->SetFont('times', 'I', $size);
+            while ($size > 6 && $pdf->getNumLines($accreditation['text'], 174) * $size * 0.45 > 20) {
+                $size -= 0.5;
+                $pdf->SetFont('times', 'I', $size);
+            }
+            $pdf->SetXY(61, 121);
+            $pdf->MultiCell(174, $size * 0.45, $accreditation['text'], 0, 'C');
+        }
+
         return $pdf->Output('', 'S');
     }
 
-    private static function template_path(): ?string {
+    private static function template_path(bool $nita): ?string {
         $candidates = [
-            __DIR__ . '/../pix/bti-certificate-clean.png',
+            __DIR__ . '/../pix/' . ($nita ? 'bti-certificate-nita.png' : 'bti-certificate.png'),
         ];
         foreach ($candidates as $path) {
             if (is_readable($path)) {
