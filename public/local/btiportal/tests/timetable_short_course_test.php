@@ -79,6 +79,15 @@ final class timetable_short_course_test extends \advanced_testcase {
         $this->assertTrue($saved['ok'], json_encode($saved['errors'] ?? []));
         $this->assertTrue($DB->record_exists('enrol', ['courseid' => $course->id, 'enrol' => 'manual']));
         $this->assertTrue(lecturer_teaching_helper::user_teaches_short_course($lecturer->id, $course->id));
+        // An administrator can assign a run without a timetable, and take it away again.
+        $second = $this->getDataGenerator()->create_user();
+        $this->assertFalse(lecturer_teaching_helper::user_teaches_short_course($second->id, $course->id));
+        $this->assertTrue(lecturer_teaching_helper::assign_moodle_course($second->id, $course->id)['ok']);
+        $this->assertTrue(lecturer_teaching_helper::user_teaches_short_course($second->id, $course->id));
+        $this->assertCount(1, lecturer_teaching_helper::list_moodle_teaching_courses($second->id));
+        $this->assertTrue(lecturer_teaching_helper::remove_moodle_course($second->id, $course->id)['ok']);
+        $this->assertFalse(lecturer_teaching_helper::user_teaches_short_course($second->id, $course->id));
+        $this->assertFalse(lecturer_teaching_helper::assign_moodle_course($second->id, $othercourse->id)['ok']);
         $sessions = timetable_helper::list_for_lecturer($lecturer->id, ['status' => 'published']);
         $this->assertSame((int)$saved['record']['id'], (int)$sessions[0]['id']);
         $this->assertSame(1, $DB->count_records('local_btiportal_lecture_event', [
