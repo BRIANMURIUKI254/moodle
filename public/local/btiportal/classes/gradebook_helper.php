@@ -27,10 +27,17 @@ class gradebook_helper {
                 'status' => 'active',
             ]);
         }
-        if (intake_offering_helper::is_master_course($courseid)) {
-            return false;
-        }
-        return false;
+        // A short course is taught as a whole, so its lecturer teaches every topic in that run.
+        return self::is_short_course_topic($courseid, $unitid)
+            && lecturer_teaching_helper::user_teaches_short_course($userid, $courseid);
+    }
+
+    /** True when the section belongs to a short-course intake run. */
+    private static function is_short_course_topic(int $courseid, int $unitid): bool {
+        global $DB;
+        return !intake_offering_helper::is_master_course($courseid)
+            && short_course_run_helper::intake_for_course($courseid) !== null
+            && $DB->record_exists('course_sections', ['id' => $unitid, 'course' => $courseid]);
     }
 
     /**
@@ -38,8 +45,10 @@ class gradebook_helper {
      */
     public static function require_unit_teacher(int $userid, int $courseid, int $unitid): void {
         $offering = intake_offering_helper::get_for_course($courseid);
-        if (!$offering || intake_offering_helper::is_master_course($courseid)
-                || (int)$offering->sectionid !== $unitid) {
+        $validunit = $offering
+            ? (int)$offering->sectionid === $unitid
+            : self::is_short_course_topic($courseid, $unitid);
+        if (!$validunit || intake_offering_helper::is_master_course($courseid)) {
             throw new \moodle_exception('notunitteacher', 'local_btiportal', '', (object)['courseid' => $courseid, 'unitid' => $unitid]);
         }
         if (is_siteadmin($userid)) {

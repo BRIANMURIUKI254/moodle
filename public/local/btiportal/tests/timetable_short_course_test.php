@@ -85,8 +85,15 @@ final class timetable_short_course_test extends \advanced_testcase {
         $this->assertTrue(lecturer_teaching_helper::assign_moodle_course($second->id, $course->id)['ok']);
         $this->assertTrue(lecturer_teaching_helper::user_teaches_short_course($second->id, $course->id));
         $this->assertCount(1, lecturer_teaching_helper::list_moodle_teaching_courses($second->id));
+        // The lecturer may mark work in any topic of this run, but not in another course.
+        $topic = (int)$DB->get_field('course_sections', 'id', ['course' => $course->id, 'section' => 1], MUST_EXIST);
+        $othertopic = (int)$DB->get_field('course_sections', 'id', ['course' => $othercourse->id, 'section' => 1], MUST_EXIST);
+        $this->assertTrue(gradebook_helper::user_is_unit_teacher($second->id, $course->id, $topic));
+        $this->assertFalse(gradebook_helper::user_is_unit_teacher($second->id, $course->id, $othertopic));
+        $this->assertFalse(gradebook_helper::user_is_unit_teacher($second->id, $othercourse->id, $othertopic));
         $this->assertTrue(lecturer_teaching_helper::remove_moodle_course($second->id, $course->id)['ok']);
         $this->assertFalse(lecturer_teaching_helper::user_teaches_short_course($second->id, $course->id));
+        $this->assertFalse(gradebook_helper::user_is_unit_teacher($second->id, $course->id, $topic));
         $this->assertFalse(lecturer_teaching_helper::assign_moodle_course($second->id, $othercourse->id)['ok']);
         $sessions = timetable_helper::list_for_lecturer($lecturer->id, ['status' => 'published']);
         $this->assertSame((int)$saved['record']['id'], (int)$sessions[0]['id']);
