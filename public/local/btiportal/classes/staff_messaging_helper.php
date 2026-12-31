@@ -5,7 +5,7 @@ defined('MOODLE_INTERNAL') || die();
 
 /**
  * Staff-only Moodle messaging contacts. Identity remains Moodle users.
- * Students are never returned here — they keep core_message_search_contacts.
+ * Students are never listed here — they are found with core_message_search_contacts.
  */
 class staff_messaging_helper {
     /**
@@ -49,7 +49,7 @@ class staff_messaging_helper {
             $where,
             $params,
             'lastname ASC, firstname ASC',
-            'id, firstname, lastname, email, username, picture, imagealt',
+            'id, email, username, ' . implode(', ', \core_user\fields::get_name_fields()),
             0,
             40
         );
@@ -72,11 +72,29 @@ class staff_messaging_helper {
             return false;
         }
         $staffids = self::staff_user_ids();
-        if (!isset($staffids[$fromid]) || !isset($staffids[$toid])) {
+        if (!isset($staffids[$fromid])) {
             return false;
+        }
+        if (!isset($staffids[$toid])) {
+            // Students: Moodle's own rules let staff write to people on the courses they teach.
+            return \core_message\api::can_send_message($toid, $fromid);
         }
         $allowed = self::allowed_recipient_ids($fromid, $staffids);
         return isset($allowed[$toid]);
+    }
+
+    /** Send a private message. Call can_message() first. */
+    public static function send(int $fromid, int $toid, string $text): bool {
+        global $CFG;
+        require_once($CFG->dirroot . '/message/lib.php');
+        $text = trim($text);
+        if ($text === '' || strlen($text) > \core_message\api::MESSAGE_MAX_LENGTH
+                || \core_message\api::is_blocked($toid, $fromid)) {
+            return false;
+        }
+        $from = \core_user::get_user($fromid, '*', MUST_EXIST);
+        $to = \core_user::get_user($toid, '*', MUST_EXIST);
+        return (bool)message_post_message($from, $to, $text, FORMAT_PLAIN);
     }
 
     /**
@@ -184,7 +202,7 @@ class staff_messaging_helper {
         }
         $rows = $DB->get_records_select(
             'local_btiportal_lecturer_dept',
-            "userid = :userid AND status = 'active' AND (isdepartmentleader = 1 OR role IN ('head', 'deputy_head'))",
+            "userid = :userid AND status = 'active' AND (isdepartmentleader = 1 OR membershiprole IN ('head', 'deputy_head'))",
             ['userid' => $userid],
             '',
             'id, departmentid'
