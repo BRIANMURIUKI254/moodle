@@ -25,15 +25,17 @@ class student_graduation_helper {
         $courses = [];
         if (short_course_run_helper::is_short_programme((int)$profile['programmeid'])) {
             $run = short_course_run_helper::get_for_intake((int)$intake['id']);
-            $app = admissions_application_helper::get_for_user($userid, (int)$profile['programmeid']);
-            if (!$run || !$app || (int)$app->assignedcohortid !== (int)$intake['id']) {
-                $issues[] = 'Short-course intake or admission record missing.';
+            // The profile's intake is the admission record: students added by hand have no website application.
+            if (!$run) {
+                $issues[] = 'The short-course intake has no saved fee and Moodle course.';
             } else {
-                $paid = short_course_payment_helper::total_paid(
-                    $userid, $app->applicationreference, (int)$intake['id'], $run['currency']
-                );
-                if ((int)$run['totalfeeamount'] <= 0 || $paid < (int)$run['totalfeeamount']) {
-                    $issues[] = 'The short-course balance is not fully paid. Finance must resolve it first.';
+                try {
+                    $fees = short_course_payment_helper::summary($userid, (int)$intake['id']);
+                    if ((int)$fees['amount'] <= 0 || (int)$fees['balance'] > 0) {
+                        $issues[] = 'The short-course balance is not fully paid. Finance must resolve it first.';
+                    }
+                } catch (\DomainException $e) {
+                    $issues[] = 'The short-course payments need a finance review first.';
                 }
                 $courses[] = ['name' => $intake['name'], 'courseid' => (int)$run['courseid']];
             }
