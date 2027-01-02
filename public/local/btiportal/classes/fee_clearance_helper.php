@@ -5,6 +5,20 @@ defined('MOODLE_INTERNAL') || die();
 
 /** The one rule for graduating and for getting a certificate: every fee of the student's intake is paid in full. */
 class fee_clearance_helper {
+    /** Fees still owed by a student, or an empty list. Without an intake there is nothing to measure against. */
+    public static function owed(int $userid): array {
+        $profile = student_profile_helper::get_by_userid($userid);
+        return $profile && !empty($profile['programmeid']) && !empty($profile['programmecohortid'])
+            ? self::issues($userid, $profile) : [];
+    }
+
+    /** Stop a student from getting or opening a certificate while any fee is owed. */
+    public static function require_paid(int $userid): void {
+        if ($owed = self::owed($userid)) {
+            throw new \moodle_exception('certificatefeesdue', 'local_btiportal', '', implode(' ', $owed));
+        }
+    }
+
     /**
      * Fees still owed, as plain sentences. An empty list means everything is paid.
      *

@@ -10,6 +10,7 @@ if (optional_param('award', 0, PARAM_BOOL)) {
     if (!$delivery || !($file = \local_btiportal\graduation_delivery_helper::award_file((int)$delivery->id))) {
         throw new moodle_exception('filenotfound', 'error');
     }
+    \local_btiportal\fee_clearance_helper::require_paid((int)$USER->id);
     send_stored_file($file, 0, 0, true);
     exit;
 }

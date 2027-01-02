@@ -128,40 +128,16 @@ class student_graduation_helper {
 
     /**
      * Why a short-course student has not finished, or an empty string. Every visible assignment and quiz must be
-     * graded, including a zero for work never handed in, and the average must reach the pass mark. Marks are read
-     * straight from the gradebook because staff pages call this after their header is printed.
+     * graded, including a zero for work never handed in, and the average must reach the pass mark.
      */
-    private static function short_course_issue(int $userid, int $courseid): string {
-        global $DB, $CFG;
-        require_once($CFG->libdir . '/gradelib.php');
+    public static function short_course_issue(int $userid, int $courseid): string {
         $context = $courseid > 1 ? \context_course::instance($courseid, IGNORE_MISSING) : false;
         if (!$context || !is_enrolled($context, $userid)) {
             return 'The student is not enrolled in the intake class.';
         }
-        grade_regrade_final_grades($courseid);
-        $items = $DB->get_records_sql(
-            "SELECT i.id, i.itemmodule, i.iteminstance, i.grademax, g.finalgrade
-               FROM {grade_items} i
-          LEFT JOIN {grade_grades} g ON g.itemid = i.id AND g.userid = :userid
-              WHERE i.courseid = :courseid AND i.itemtype = 'mod' AND i.itemnumber = 0
-                    AND i.itemmodule IN ('assign', 'quiz') AND i.gradetype = :gradetype AND i.grademax > 0",
-            ['userid' => $userid, 'courseid' => $courseid, 'gradetype' => GRADE_TYPE_VALUE]
-        );
-        $modules = get_fast_modinfo($courseid)->get_instances();
-        $unmarked = quiz_grading_helper::pending_quiz_ids_for_user($userid);
-        $total = 0;
-        $marks = [];
-        foreach ($items as $item) {
-            $cm = $modules[$item->itemmodule][$item->iteminstance] ?? null;
-            if (!$cm || !$cm->visible || $cm->deletioninprogress) {
-                continue;
-            }
-            $total++;
-            if ($item->finalgrade !== null
-                    && !($item->itemmodule === 'quiz' && isset($unmarked[(int)$item->iteminstance]))) {
-                $marks[] = (float)$item->finalgrade / (float)$item->grademax * 100;
-            }
-        }
+        $all = array_column(transcript_helper::class_marks($userid, $courseid), 'percentage');
+        $total = count($all);
+        $marks = array_filter($all, static fn($mark) => $mark !== null);
         if ($total === 0) {
             return 'The intake class has no graded assessments yet.';
         }
@@ -170,7 +146,7 @@ class student_graduation_helper {
         }
         $average = round(array_sum($marks) / count($marks), 4);
         return $average < self::SHORT_COURSE_PASS
-            ? 'The average is ' . floor($average * 100) / 100 . '%. Graduation needs at least ' . self::SHORT_COURSE_PASS . '%.'
+            ? 'The average is ' . floor($average * 100) / 100 . '%. At least ' . self::SHORT_COURSE_PASS . '% is needed.'
             : '';
     }
 

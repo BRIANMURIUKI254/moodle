@@ -150,8 +150,20 @@ class academic_delivery_helper {
         return ['attendance' => $items, 'awards' => $awards];
     }
 
+    /** A student's transcript as a PDF. Fees are deliberately not checked. */
+    public static function transcript(int $userid): array {
+        $data = transcript_helper::data($userid);
+        if (!$data['ok']) {
+            return $data;
+        }
+        $number = preg_replace('/[^A-Za-z0-9]+/', '-', $data['admissionnumber'] ?: (string)$userid);
+        return ['ok' => true, 'message' => '', 'filename' => 'transcript-' . trim($number, '-') . '.pdf',
+            'base64' => base64_encode(transcript_helper::render($data))];
+    }
+
     public static function my_award(int $id): ?string {
         global $DB, $USER;
+        fee_clearance_helper::require_paid((int)$USER->id);
         $row = $DB->get_record(graduation_delivery_helper::TABLE, ['id' => $id, 'userid' => $USER->id]);
         $file = $row ? graduation_delivery_helper::award_file($id) : null;
         return $file ? base64_encode($file->get_content()) : null;

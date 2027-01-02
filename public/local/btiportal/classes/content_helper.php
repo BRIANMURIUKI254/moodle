@@ -708,12 +708,12 @@ class content_helper {
     }
 
     /**
-     * Issue a short-course certificate from its run average, or one semester
+     * Issue a short-course certificate once every assessment is graded and averages at least 60%, or one semester
      * programme certificate after all required published Final Exam marks average at least 60%.
-     * Every fee must be paid in full first.
+     * Every fee must be paid in full first, also to open a certificate that was already issued.
      *
      * @param string $portalbaseurl Portal origin used in certificate QR (e.g. https://portal.example.com)
-     * @param bool $force Skip the assessment average check (admin reissue / CLI).
+     * @param bool $force Skip the fee and assessment checks (admin reissue / CLI).
      */
     public static function ensure_certificate_for_course(int $userid, int $courseid, string $portalbaseurl = '', bool $force = false): ?array {
         global $DB, $CFG;
@@ -757,6 +757,9 @@ class content_helper {
             $programmecompletion = self::programme_final_exam_result($userid, $profile);
         }
 
+        if (!$force) {
+            fee_clearance_helper::require_paid($userid);
+        }
         $existing = $DB->get_record('local_btiportal_certificate', [
             'userid' => $userid,
             'courseid' => (int)$certificatecourse->id,
@@ -767,14 +770,12 @@ class content_helper {
         }
 
         if (!$force && !$existing) {
-            $owed = fee_clearance_helper::issues($userid, $profile);
-            if ($owed) {
-                throw new \moodle_exception('certificatefeesdue', 'local_btiportal', '', implode(' ', $owed));
-            }
-            $average = $shortintake
-                ? self::submitted_assessment_average($userid, $courseid)
-                : ($programmecompletion['average'] ?? null);
-            if ($average === null || $average < 60.0) {
+            if ($shortintake) {
+                $issue = student_graduation_helper::short_course_issue($userid, $courseid);
+                if ($issue !== '') {
+                    throw new \moodle_exception('certificatenotready', 'local_btiportal', '', $issue);
+                }
+            } else if (($programmecompletion['average'] ?? 0) < 60.0) {
                 return null;
             }
         }
@@ -886,27 +887,6 @@ class content_helper {
     }
 
     /**
-     * Arithmetic average of normalized marks for submitted and fully graded course assessments.
-     */
-    private static function submitted_assessment_average(int $userid, int $courseid): ?float {
-        $percentages = [];
-        foreach (student_gradebook_helper::get_gradebook($userid) as $grade) {
-            if ((int)$grade['courseid'] !== $courseid || ($grade['status'] ?? '') !== 'graded'
-                    || empty($grade['submitted'])
-                    || !isset($grade['score'], $grade['maximum'])
-                    || !is_numeric($grade['score']) || !is_numeric($grade['maximum'])
-                    || (float)$grade['maximum'] <= 0) {
-                continue;
-            }
-            $percentages[] = ((float)$grade['score'] / (float)$grade['maximum']) * 100;
-        }
-        if (!$percentages) {
-            return null;
-        }
-        return array_sum($percentages) / count($percentages);
-    }
-
-    /**
      * Programme completion uses one published Final Exam percentage per required
      * curriculum unit in this student's intake. Missing offerings or marks keep
      * the result in progress and are never treated as zero.
@@ -997,6 +977,9 @@ class content_helper {
             $records = $DB->get_records('local_btiportal_certificate', ['userid' => $userid], 'completedat DESC');
         }
         $profile = student_profile_helper::get_by_userid($userid);
+        if ($records && fee_clearance_helper::owed($userid)) {
+            return [];
+        }
         $intakeid = (int)($profile['programmecohortid'] ?? 0);
         $programmeid = (int)($profile['programmeid'] ?? 0);
         $containercourseid = programme_container_helper::get_container_courseid($programmeid);

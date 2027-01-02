@@ -97,6 +97,9 @@ function local_btiportal_pluginfile($course, $cm, $context, $filearea, $args, $f
         if ((int)$record->userid !== (int)$USER->id && !is_siteadmin()) {
             return false;
         }
+        if (!is_siteadmin()) {
+            \local_btiportal\fee_clearance_helper::require_paid((int)$record->userid);
+        }
         $fs = get_file_storage();
         $file = $fs->get_file($context->id, 'local_btiportal', $filearea, $itemid, $filepath, $filename);
         if (!$file || $file->is_directory()) {

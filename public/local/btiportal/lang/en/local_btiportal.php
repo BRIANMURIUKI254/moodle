@@ -178,6 +178,7 @@ $string['gradeoverridden'] = 'This grade is overridden in the Moodle gradebook a
 $string['feesgate_enabled'] = 'Enable student fees gate';
 $string['feesgate_enabled_desc'] = 'When enabled, students with an academic profile or fees record who have not paid tuition cannot access learning data via the portal API. Run the fees migration backfill before enabling.';
 $string['certificatefeesdue'] = 'All fees must be paid in full before you can get your certificate. {$a}';
+$string['certificatenotready'] = 'Your certificate is not ready yet. {$a}';
 $string['feesunpaid'] = 'Tuition fees must be cleared before you can access this area.';
 $string['feesmessagingblocked'] = 'You can only message administration while your fees are outstanding.';
 $string['feespaymentstudentonly'] = 'Only students with an academic profile may pay tuition via the portal.';

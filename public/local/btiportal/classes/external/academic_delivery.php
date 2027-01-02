@@ -71,6 +71,14 @@ class academic_delivery extends external_api {
                 $file = academic_delivery_helper::my_award((int)$p['id']);
                 $data = $file === null ? ['ok' => false, 'message' => 'Certificate is not available.'] : ['base64' => $file];
                 break;
+            case 'my_transcript':
+                academic_auth_helper::require_student_self_read();
+                $data = academic_delivery_helper::transcript((int)$USER->id);
+                break;
+            case 'transcript':
+                academic_auth_helper::require_view_academic();
+                $data = academic_delivery_helper::transcript((int)$p['id']);
+                break;
             default:
                 throw new \invalid_parameter_exception('Unknown academic operation.');
         }
