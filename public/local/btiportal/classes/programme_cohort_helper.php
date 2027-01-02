@@ -532,6 +532,10 @@ class programme_cohort_helper {
                 if (empty($savedfees['ok'])) {
                     return ['ok' => false, 'errors' => $savedfees['errors'] ?? []];
                 }
+                // A new name or date applies to every programme sharing this intake, so refresh their course titles.
+                foreach (array_keys($DB->get_records('local_btiportal_programme_cohort', ['sharedintakeid' => $sharedintakeid], '', 'id')) as $sharedid) {
+                    short_course_run_helper::align_course_name((int)$sharedid);
+                }
             }
             if ($academicyearid > 0 && $semesterid > 0) {
                 intake_period_helper::sync_intake_default($id);

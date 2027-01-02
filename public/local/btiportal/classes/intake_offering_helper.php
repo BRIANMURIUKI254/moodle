@@ -240,13 +240,29 @@ class intake_offering_helper {
 
     /** Build one readable title that distinguishes the unit and exact intake. */
     public static function intake_label(array $intake): string {
-        $intakeyear = !empty($intake['startdate']) ? date('Y', (int)$intake['startdate']) : '';
-        $intakelabel = trim((string)($intake['name'] ?? '') . ($intakeyear !== '' ? ' ' . $intakeyear : ''));
+        $name = trim((string)($intake['name'] ?? ''));
+        $intakeyear = self::intake_year($name, (int)($intake['startdate'] ?? 0));
+        $intakelabel = trim($name . ($intakeyear > 0 ? ' ' . $intakeyear : ''));
         $cohortcode = trim((string)($intake['cohortcode'] ?? ''));
         if ($cohortcode !== '') {
             $intakelabel .= ' (' . $cohortcode . ')';
         }
         return $intakelabel;
+    }
+
+    /** Year to add to an intake name. A January intake opening in December belongs to the next year. */
+    private static function intake_year(string $name, int $startdate): int {
+        if ($startdate <= 0 || preg_match('/\b20\d{2}\b/', $name)) {
+            return 0;
+        }
+        $year = (int)date('Y', $startdate);
+        $months = ['january', 'february', 'march', 'april', 'may', 'june', 'july',
+            'august', 'september', 'october', 'november', 'december'];
+        if (!preg_match('/\b(' . implode('|', $months) . ')\b/i', $name, $match)) {
+            return $year;
+        }
+        $gap = array_search(strtolower($match[1]), $months, true) + 1 - (int)date('n', $startdate);
+        return $gap < -6 ? $year + 1 : ($gap > 6 ? $year - 1 : $year);
     }
 
     private static function course_fullname(\stdClass $unit, array $intake): string {
