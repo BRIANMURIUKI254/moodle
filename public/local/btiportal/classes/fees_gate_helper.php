@@ -87,10 +87,23 @@ class fees_gate_helper {
     }
 
     public static function is_subject_to_gate(int $userid): bool {
-        if (self::is_exempt_user($userid)) {
+        if (self::is_exempt_user($userid) || self::is_enrolled_short_course_student($userid)) {
             return false;
         }
         return self::has_fees_subject_record($userid);
+    }
+
+    /**
+     * Short courses have no semester fee to clear. The college enrols the student in the
+     * intake course once the deposit is confirmed, so that enrolment is the clearance.
+     */
+    private static function is_enrolled_short_course_student(int $userid): bool {
+        $intakeid = short_course_payment_helper::intake_for_student($userid);
+        $run = $intakeid > 0 ? short_course_run_helper::get_for_intake($intakeid) : null;
+        $context = $run && (int)$run['courseid'] > 1
+            ? \context_course::instance((int)$run['courseid'], IGNORE_MISSING)
+            : false;
+        return $context && is_enrolled($context, $userid, '', true);
     }
 
     public static function access_allowed(int $userid): bool {
