@@ -10,6 +10,7 @@ use core_external\external_value;
 use local_btiportal\programme_cohort_helper;
 use local_btiportal\registration_fee_admin_helper;
 use local_btiportal\short_course_payment_helper as ledger;
+use local_btiportal\student_intake_helper;
 
 /** Record cash, M-Pesa, bank or cheque money received outside the website. */
 class record_short_course_payment extends external_api {
@@ -23,31 +24,42 @@ class record_short_course_payment extends external_api {
             'key' => new external_value(PARAM_ALPHANUMEXT, 'Unique submission key, so a retry cannot pay twice'),
             'reference' => new external_value(PARAM_TEXT, 'Receipt or transaction code', VALUE_DEFAULT, ''),
             'note' => new external_value(PARAM_TEXT, 'Note', VALUE_DEFAULT, ''),
-            'feetype' => new external_value(PARAM_ALPHA, 'course or registration', VALUE_DEFAULT, 'course'),
+            'feetype' => new external_value(PARAM_ALPHA, 'course, semester or registration', VALUE_DEFAULT, 'course'),
+            'academicyearid' => new external_value(PARAM_INT, 'For a semester payment', VALUE_DEFAULT, 0),
+            'semesterid' => new external_value(PARAM_INT, 'For a semester payment', VALUE_DEFAULT, 0),
         ]);
     }
 
     public static function execute(int $userid, int $intakeid, int $amount, string $method, string $paiddate,
-            string $key, string $reference = '', string $note = '', string $feetype = 'course'): array {
+            string $key, string $reference = '', string $note = '', string $feetype = 'course',
+            int $academicyearid = 0, int $semesterid = 0): array {
         global $USER;
         $context = \context_system::instance();
         self::validate_context($context);
         require_capability('local/btiportal:managestudentfees', $context);
         $p = self::validate_parameters(self::execute_parameters(), ['userid' => $userid, 'intakeid' => $intakeid,
             'amount' => $amount, 'method' => $method, 'paiddate' => $paiddate, 'key' => $key,
-            'reference' => $reference, 'note' => $note, 'feetype' => $feetype]);
+            'reference' => $reference, 'note' => $note, 'feetype' => $feetype,
+            'academicyearid' => $academicyearid, 'semesterid' => $semesterid]);
         $reference = trim($p['reference']);
         $paidat = \DateTimeImmutable::createFromFormat('!Y-m-d', $p['paiddate'], new \DateTimeZone('UTC'));
         if (!$paidat || $paidat->format('Y-m-d') !== $p['paiddate']) {
             return get_short_course_payments::view($p['userid'], 'Enter a valid payment date.');
         }
+        if ($p['feetype'] === 'semester') {
+            return get_short_course_payments::view($p['userid'],
+                get_short_course_payments::record_semester($p, $paidat->getTimestamp(), (int)$USER->id));
+        }
         if ($p['feetype'] === 'registration') {
-            $intakeid = ledger::intake_for_student($p['userid']);
-            if ($intakeid <= 0 || $intakeid !== $p['intakeid']) {
-                return get_short_course_payments::view($p['userid'], 'The student is not placed in this short-course intake.');
+            $semesterprogramme = get_short_course_payments::semester_programme($p['userid']);
+            $intakeid = $semesterprogramme > 0
+                ? student_intake_helper::resolve_programme_cohort_id($p['userid'])
+                : ledger::intake_for_student($p['userid']);
+            if (($semesterprogramme <= 0 && $intakeid <= 0) || $intakeid !== $p['intakeid']) {
+                return get_short_course_payments::view($p['userid'], 'The student is not placed in this intake.');
             }
             $result = registration_fee_admin_helper::mark_for_student($p['userid'],
-                (int)programme_cohort_helper::get($intakeid)['programmeid'], $intakeid, $p['method'], $reference,
+                $semesterprogramme ?: (int)programme_cohort_helper::get($intakeid)['programmeid'], $intakeid, $p['method'], $reference,
                 trim($p['note']), $paidat->getTimestamp(), $p['key'], (int)$USER->id);
             return get_short_course_payments::view($p['userid'],
                 empty($result['ok']) ? ($result['errors'][0]['message'] ?? 'Payment was not recorded.') : '');
