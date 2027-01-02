@@ -644,8 +644,31 @@ class lecturer_teaching_helper {
         ]));
     }
 
-    /** Published sessions associate a lecturer with one specific short-course intake run. */
+    /** A lecturer teaches a short-course run through a published session or a direct assignment by an administrator. */
     public static function user_teaches_short_course(int $userid, int $courseid): bool {
+        return self::has_published_short_session($userid, $courseid)
+            || self::has_active_short_course_enrolment($userid, $courseid);
+    }
+
+    /** Active Moodle teaching enrolment on a course that is a short-course intake run. */
+    private static function has_active_short_course_enrolment(int $userid, int $courseid): bool {
+        if ($userid <= 0 || !short_course_run_helper::intake_for_course($courseid)) {
+            return false;
+        }
+        $context = \context_course::instance($courseid, IGNORE_MISSING);
+        if (!$context || !is_enrolled($context, $userid, '', true)) {
+            return false;
+        }
+        foreach (get_user_roles($context, $userid, false) as $role) {
+            if (in_array((string)$role->shortname, academic_constants::MOODLE_TEACHING_ROLES, true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Published sessions associate a lecturer with one specific short-course intake run. */
+    private static function has_published_short_session(int $userid, int $courseid, int $endingafter = 0): bool {
         global $DB;
         if ($userid <= 0 || $courseid <= 1 || !short_course_run_helper::table_exists()) {
             return false;
@@ -656,8 +679,9 @@ class lecturer_teaching_helper {
                JOIN {local_btiportal_short_course_run} r
                  ON r.programmecohortid = t.programmecohortid AND r.courseid = t.moodlecourseid
               WHERE t.lecturerid = :userid AND t.moodlecourseid = :courseid
-                AND t.status = 'published' AND t.courseunitid = 0",
-            ['userid' => $userid, 'courseid' => $courseid]
+                AND t.status = 'published' AND t.courseunitid = 0
+                AND (t.enddate = 0 OR t.enddate >= :endingafter)",
+            ['userid' => $userid, 'courseid' => $courseid, 'endingafter' => $endingafter]
         );
         foreach ($rows as $row) {
             if (short_course_run_helper::is_short_programme((int)$row->programmeid)) {
@@ -797,7 +821,8 @@ class lecturer_teaching_helper {
                     'userid' => $userid,
                 ]);
         }
-        if (!$unitassigned && !self::user_teaches_short_course($userid, $courseid) && !$assignedshortintake) {
+        // Callers already require academic management rights, so a short-course run may be assigned directly.
+        if (!$unitassigned && !$assignedshortintake && !short_course_run_helper::intake_for_course($courseid)) {
             return ['ok' => false, 'errors' => [[
                 'field' => 'courseid',
                 'message' => 'Create an active teacher assignment on this intake offering before enrolling the lecturer',
@@ -876,6 +901,12 @@ class lecturer_teaching_helper {
 
         if ($userid <= 0 || !$DB->record_exists('user', ['id' => $userid, 'deleted' => 0])) {
             return ['ok' => false, 'errors' => [['field' => 'userid', 'message' => 'Moodle user not found']]];
+        }
+        if (self::has_published_short_session($userid, $courseid, strtotime('today'))) {
+            return ['ok' => false, 'errors' => [[
+                'field' => 'courseid',
+                'message' => 'This lecturer still has published classes for this course. Change the lecturer or cancel the classes in Timetable first.',
+            ]]];
         }
         $instance = $DB->get_record('enrol', ['courseid' => $courseid, 'enrol' => 'manual'], '*', IGNORE_MULTIPLE);
         if (!$instance) {

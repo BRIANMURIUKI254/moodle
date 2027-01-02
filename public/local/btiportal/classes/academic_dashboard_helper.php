@@ -25,7 +25,7 @@ class academic_dashboard_helper {
             'courseunits' => self::count('local_btiportal_course_unit'),
             'activecourseunits' => self::count('local_btiportal_course_unit', ['status' => 'active']),
             'unitswithoutteachers' => self::count_units_without_teachers(),
-            'lecturerassignments' => self::count('local_btiportal_lecturer_dept', ['status' => 'active']),
+            'lecturerassignments' => count(lecturer_department_helper::list(null, null, 'active')),
             'staffassignments' => self::count('local_btiportal_staff_org', ['status' => 'active']),
             'studentprofiles' => self::count_live_profiles('sp.status = ?', ['active']),
             'activestudents' => self::count_live_profiles('sp.academicstatus = ?', ['active']),

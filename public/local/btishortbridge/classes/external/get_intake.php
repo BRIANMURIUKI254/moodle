@@ -8,6 +8,7 @@ use core_external\external_value;
 use local_btiportal\programme_cohort_helper;
 use local_btiportal\admissions_application_helper;
 use local_btiportal\programme_helper;
+use local_btiportal\short_course_payment_helper;
 use local_btiportal\short_course_run_helper;
 
 defined('MOODLE_INTERNAL') || die();
@@ -49,10 +50,10 @@ class get_intake extends external_api {
                     || (int)$app->requestedcohortid !== $params['intakeid']) {
                 throw new \invalid_parameter_exception('Application does not match intake');
             }
-            $payments = short_course_run_helper::paid_for_application($params['userid'],
+            $paid = short_course_payment_helper::total_paid($params['userid'],
                 $params['applicationreference'], $params['intakeid'], (string)$run['currency']);
-            $result['paidminor'] = (int)$payments['paid'];
-            $result['balanceminor'] = max(0, (int)$run['totalfeeamount'] - (int)$payments['paid']);
+            $result['paidminor'] = $paid;
+            $result['balanceminor'] = max(0, (int)$run['totalfeeamount'] - $paid);
         }
         return $result;
     }

@@ -85,6 +85,7 @@ class get_unit_gradebook extends external_api {
             'itemmodule' => new external_value(PARAM_TEXT, 'itemmodule from mdl_grade_items'),
             'itemtype' => new external_value(PARAM_TEXT, 'itemtype from mdl_grade_items'),
             'iteminstance' => new external_value(PARAM_INT, 'iteminstance'),
+            'grademin' => new external_value(PARAM_FLOAT, 'Min grade', VALUE_DEFAULT, 0),
             'grademax' => new external_value(PARAM_FLOAT, 'Max grade'),
             'readonly' => new external_value(PARAM_BOOL, 'True when not editable in portal'),
             'readonlyreason' => new external_value(PARAM_TEXT, 'Why read-only', VALUE_DEFAULT, ''),

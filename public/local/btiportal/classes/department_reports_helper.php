@@ -155,7 +155,7 @@ class department_reports_helper {
 
         $lecturers = (int)$DB->count_records_select(
             'local_btiportal_lecturer_dept',
-            "status = 'active' AND departmentid {$insql}",
+            "status = 'active' AND departmentid {$insql} AND userid IN (SELECT id FROM {user} WHERE deleted = 0)",
             $params
         );
 
