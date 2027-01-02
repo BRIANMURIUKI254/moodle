@@ -54,10 +54,10 @@ class certificate_verify_helper {
         return (int)$record->id . '-' . self::sign(self::data($record), true);
     }
 
-    public static function url(string $code, string $portalbaseurl = ''): string {
+    public static function url(string $code, string $portalbaseurl = '', string $page = 'certificate'): string {
         $base = trim($portalbaseurl) ?: (string)get_config('local_btiportal', 'portalbaseurl');
         $base = rtrim($base ?: 'https://lms.bticollege.ac.ke', '/');
-        return $base . '/verify/certificate?c=' . rawurlencode($code);
+        return $base . '/verify/' . $page . '?c=' . rawurlencode($code);
     }
 
     /** The certificate record for a code, or null when the code is not genuine. */

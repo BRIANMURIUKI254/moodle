@@ -156,6 +156,8 @@ class academic_delivery_helper {
         if (!$data['ok']) {
             return $data;
         }
+        $data['verifycode'] = transcript_verify_helper::issue($userid, $data);
+        $data['verifyurl'] = certificate_verify_helper::url($data['verifycode'], '', 'transcript');
         $number = preg_replace('/[^A-Za-z0-9]+/', '-', $data['admissionnumber'] ?: (string)$userid);
         return ['ok' => true, 'message' => '', 'filename' => 'transcript-' . trim($number, '-') . '.pdf',
             'base64' => base64_encode(transcript_helper::render($data))];

@@ -154,10 +154,38 @@ class transcript_helper {
         return $sections;
     }
 
+    /** The transcript as text, exactly as printed. This copy is kept and shown when its code is checked. */
+    public static function printed(array $data): array {
+        $sections = [];
+        foreach ($data['sections'] as $section) {
+            $rows = [];
+            foreach ($section['rows'] as $row) {
+                $graded = $row['percentage'] !== null;
+                $rows[] = ['name' => $row['name'], 'detail' => $row['detail'],
+                    'mark' => $graded ? self::number($row['score']) . ' / ' . self::number($row['maximum']) : '-',
+                    'percentage' => $graded ? self::number($row['percentage']) . '%' : 'Not graded'];
+            }
+            $sections[] = ['title' => $section['title'], 'rows' => $rows];
+        }
+        return [
+            'studentname' => $data['studentname'],
+            'admissionnumber' => $data['admissionnumber'] !== '' ? $data['admissionnumber'] : 'Not recorded',
+            'programme' => $data['programme'] . ($data['programmecode'] !== '' ? ' (' . $data['programmecode'] . ')' : ''),
+            'intake' => $data['intake'] !== '' ? $data['intake'] : 'Not recorded',
+            'status' => $data['status'],
+            'issuedon' => userdate($data['issued'], '%d %B %Y', 'Africa/Nairobi', false),
+            'sections' => $sections,
+            'graded' => $data['graded'],
+            'total' => $data['total'],
+            'average' => $data['average'] === null ? 'No marks yet' : self::number($data['average']) . '%',
+        ];
+    }
+
     /** The transcript as PDF bytes on the college letterhead. */
     public static function render(array $data): string {
         global $CFG;
         require_once($CFG->libdir . '/pdflib.php');
+        $text = self::printed($data);
         $pdf = new \pdf('P', 'mm', 'A4', true, 'UTF-8', false);
         $pdf->setPrintHeader(false);
         $pdf->setPrintFooter(false);
@@ -176,16 +204,26 @@ class transcript_helper {
 
         $y = self::TOP + 15;
         foreach ([
-            'Student' => $data['studentname'],
-            'Admission number' => $data['admissionnumber'] !== '' ? $data['admissionnumber'] : 'Not recorded',
-            'Programme' => $data['programme'] . ($data['programmecode'] !== '' ? ' (' . $data['programmecode'] . ')' : ''),
-            'Intake' => $data['intake'] !== '' ? $data['intake'] : 'Not recorded',
-            'Status' => $data['status'],
-            'Date issued' => userdate($data['issued'], '%d %B %Y', 'Africa/Nairobi', false),
+            'Student' => $text['studentname'],
+            'Admission number' => $text['admissionnumber'],
+            'Programme' => $text['programme'],
+            'Intake' => $text['intake'],
+            'Status' => $text['status'],
+            'Date issued' => $text['issuedon'],
         ] as $label => $value) {
-            $y += self::row($pdf, $y, [[42, $label, 'L', 'B'], [self::WIDTH - 42, $value, 'L', '']]);
+            $y += self::row($pdf, $y, [[42, $label, 'L', 'B'], [self::WIDTH - 76, $value, 'L', '']]);
         }
-        $y += 4;
+        if (($data['verifycode'] ?? '') !== '' && ($data['verifyurl'] ?? '') !== '') {
+            $pdf->write2DBarcode($data['verifyurl'], 'QRCODE,M', 167, self::TOP + 15, 24, 24,
+                ['border' => false, 'padding' => 0, 'fgcolor' => self::NAVY]);
+            $pdf->SetFont('freesans', 'B', 7.5);
+            $pdf->SetXY(160, self::TOP + 40);
+            $pdf->Cell(38, 4, $data['verifycode'], 0, 0, 'C');
+            $pdf->SetFont('freesans', '', 6);
+            $pdf->SetXY(160, self::TOP + 44);
+            $pdf->MultiCell(38, 3, "Scan to check, or visit\n" . preg_replace('~^https?://|\?.*$~', '', $data['verifyurl']), 0, 'C');
+        }
+        $y += 6;
 
         $widths = [84.0, 38.0, 28.0, 28.0];
         $header = function (float $y) use ($pdf, $data, $widths): float {
@@ -196,7 +234,7 @@ class transcript_helper {
             $pdf->SetTextColor(...self::NAVY);
             return $y + $height;
         };
-        foreach ($data['sections'] as $section) {
+        foreach ($text['sections'] as $section) {
             if ($y > self::BOTTOM - 30) {
                 $y = self::page($pdf);
             }
@@ -208,10 +246,9 @@ class transcript_helper {
                 $y += self::row($pdf, $y, [[self::WIDTH, 'No assessments have been set for this class yet.', 'L', '']], true);
             }
             foreach ($section['rows'] as $row) {
-                $graded = $row['percentage'] !== null;
                 $cells = [[$widths[0], $row['name'], 'L', ''], [$widths[1], $row['detail'], 'L', ''],
-                    [$widths[2], $graded ? self::number($row['score']) . ' / ' . self::number($row['maximum']) : '-', 'R', ''],
-                    [$widths[3], $graded ? self::number($row['percentage']) . '%' : 'Not graded', 'R', $graded ? 'B' : '']];
+                    [$widths[2], $row['mark'], 'R', ''],
+                    [$widths[3], $row['percentage'], 'R', $row['mark'] === '-' ? '' : 'B']];
                 if ($y + self::height($pdf, $cells) > self::BOTTOM) {
                     $y = $header(self::page($pdf));
                 }
@@ -230,7 +267,7 @@ class transcript_helper {
         $pdf->SetFillColor(248, 241, 219);
         $y += self::row($pdf, $y, [
             [$widths[0] + $widths[1], ($complete ? 'Average' : 'Average so far') . ' (' . $data['graded'] . ' of ' . $data['total'] . ' graded)', 'L', 'B'],
-            [$widths[2] + $widths[3], $data['average'] === null ? 'No marks yet' : self::number($data['average']) . '%', 'R', 'B'],
+            [$widths[2] + $widths[3], $text['average'], 'R', 'B'],
         ], false, true);
         $pdf->SetTextColor(...self::GREY);
         $pdf->SetFont('freesans', '', 8);
