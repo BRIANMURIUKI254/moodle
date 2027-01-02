@@ -10,6 +10,7 @@ use core_external\external_value;
 use local_btiportal\academic_api_response;
 use local_btiportal\academic_auth_helper;
 use local_btiportal\fees_gate_helper;
+use local_btiportal\short_course_run_helper;
 use local_btiportal\student_assessment_entitlement_helper;
 
 class get_my_final_exam_attempt_status extends external_api {
@@ -69,7 +70,10 @@ class get_my_final_exam_attempt_status extends external_api {
         }
 
         $containerid = \local_btiportal\programme_container_helper::get_container_courseid((int)$profile->programmeid);
-        if ($containerid <= 1 || $containerid !== (int)$course->id) {
+        // A short-course student sits the exam in the intake course, not a programme container.
+        $isshortcourse = is_enrolled(\context_course::instance((int)$course->id), $userid, '', true)
+            && short_course_run_helper::student_belongs_to_course($userid, (int)$course->id);
+        if (!$isshortcourse && ($containerid <= 1 || $containerid !== (int)$course->id)) {
             return academic_api_response::for_external(
                 academic_api_response::fail_field('quizid', 'Quiz is outside the student programme')
             );
