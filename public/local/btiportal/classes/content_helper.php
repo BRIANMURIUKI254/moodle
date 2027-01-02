@@ -710,6 +710,7 @@ class content_helper {
     /**
      * Issue a short-course certificate from its run average, or one semester
      * programme certificate after all required published Final Exam marks average at least 60%.
+     * Every fee must be paid in full first.
      *
      * @param string $portalbaseurl Portal origin used in certificate QR (e.g. https://portal.example.com)
      * @param bool $force Skip the assessment average check (admin reissue / CLI).
@@ -766,6 +767,10 @@ class content_helper {
         }
 
         if (!$force && !$existing) {
+            $owed = fee_clearance_helper::issues($userid, $profile);
+            if ($owed) {
+                throw new \moodle_exception('certificatefeesdue', 'local_btiportal', '', implode(' ', $owed));
+            }
             $average = $shortintake
                 ? self::submitted_assessment_average($userid, $courseid)
                 : ($programmecompletion['average'] ?? null);

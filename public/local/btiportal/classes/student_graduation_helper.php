@@ -5,6 +5,9 @@ defined('MOODLE_INTERNAL') || die();
 
 /** Review academic completion and record an authorised graduation decision. */
 class student_graduation_helper {
+    /** Short courses: lowest average, in percent, that counts as finishing. Certificates use the same mark. */
+    public const SHORT_COURSE_PASS = 60.0;
+
     public static function review(int $userid): array {
         global $DB, $CFG;
         require_once($CFG->libdir . '/completionlib.php');
@@ -22,40 +25,19 @@ class student_graduation_helper {
         if ($profile['academicstatus'] !== 'active') {
             $issues[] = 'Only active students can be recorded as graduated.';
         }
+        array_push($issues, ...fee_clearance_helper::issues($userid, $profile));
         $courses = [];
         if (short_course_run_helper::is_short_programme((int)$profile['programmeid'])) {
             $run = short_course_run_helper::get_for_intake((int)$intake['id']);
             // The profile's intake is the admission record: students added by hand have no website application.
-            if (!$run) {
-                $issues[] = 'The short-course intake has no saved fee and Moodle course.';
-            } else {
-                try {
-                    $fees = short_course_payment_helper::summary($userid, (int)$intake['id']);
-                    if ((int)$fees['amount'] <= 0 || (int)$fees['balance'] > 0) {
-                        $issues[] = 'The short-course balance is not fully paid. Finance must resolve it first.';
-                    }
-                } catch (\DomainException $e) {
-                    $issues[] = 'The short-course payments need a finance review first.';
+            if ($run) {
+                $issue = self::short_course_issue($userid, (int)$run['courseid']);
+                $units[] = ['name' => $intake['name'], 'complete' => $issue === ''];
+                if ($issue !== '') {
+                    $issues[] = $issue;
                 }
-                $courses[] = ['name' => $intake['name'], 'courseid' => (int)$run['courseid']];
             }
         } else {
-            $bills = student_semester_fees_helper::list_bills_for_user($userid);
-            $billmap = [];
-            foreach ($bills['items'] as $bill) {
-                $billmap[$bill['academicyearid'] . ':' . $bill['semesterid']] = $bill;
-            }
-            $periods = $DB->get_records('local_btiportal_intake_period', ['programmecohortid' => $intake['id']]);
-            if (!$periods) {
-                $issues[] = 'Intake semester schedule is missing. Finance must confirm clearance.';
-            }
-            foreach ($periods as $period) {
-                $bill = $billmap[$period->academicyearid . ':' . $period->semesterid] ?? null;
-                if (!$bill || $bill['status'] !== 'Paid') {
-                    $issues[] = 'Finance clearance is missing for study year ' . $period->yearofstudy
-                        . ', semester ' . $period->semestersequence . '.';
-                }
-            }
             $tree = curriculum_delivery_helper::get_curriculum_delivery((int)$profile['curriculumid']);
             if (empty($tree['ok']) || empty($tree['record']['years'])) {
                 $issues[] = 'Curriculum structure is missing.';
@@ -121,7 +103,7 @@ class student_graduation_helper {
                 }
             }
         }
-        if (!$courses) {
+        if (!$courses && !$units && !short_course_run_helper::is_short_programme((int)$profile['programmeid'])) {
             $issues[] = 'No required courses were found for this programme.';
         }
         foreach ($courses as $course) {
@@ -142,6 +124,54 @@ class student_graduation_helper {
             }
         }
         return ['profile' => $profile, 'issues' => $issues, 'units' => $units];
+    }
+
+    /**
+     * Why a short-course student has not finished, or an empty string. Every visible assignment and quiz must be
+     * graded, including a zero for work never handed in, and the average must reach the pass mark. Marks are read
+     * straight from the gradebook because staff pages call this after their header is printed.
+     */
+    private static function short_course_issue(int $userid, int $courseid): string {
+        global $DB, $CFG;
+        require_once($CFG->libdir . '/gradelib.php');
+        $context = $courseid > 1 ? \context_course::instance($courseid, IGNORE_MISSING) : false;
+        if (!$context || !is_enrolled($context, $userid)) {
+            return 'The student is not enrolled in the intake class.';
+        }
+        grade_regrade_final_grades($courseid);
+        $items = $DB->get_records_sql(
+            "SELECT i.id, i.itemmodule, i.iteminstance, i.grademax, g.finalgrade
+               FROM {grade_items} i
+          LEFT JOIN {grade_grades} g ON g.itemid = i.id AND g.userid = :userid
+              WHERE i.courseid = :courseid AND i.itemtype = 'mod' AND i.itemnumber = 0
+                    AND i.itemmodule IN ('assign', 'quiz') AND i.gradetype = :gradetype AND i.grademax > 0",
+            ['userid' => $userid, 'courseid' => $courseid, 'gradetype' => GRADE_TYPE_VALUE]
+        );
+        $modules = get_fast_modinfo($courseid)->get_instances();
+        $unmarked = quiz_grading_helper::pending_quiz_ids_for_user($userid);
+        $total = 0;
+        $marks = [];
+        foreach ($items as $item) {
+            $cm = $modules[$item->itemmodule][$item->iteminstance] ?? null;
+            if (!$cm || !$cm->visible || $cm->deletioninprogress) {
+                continue;
+            }
+            $total++;
+            if ($item->finalgrade !== null
+                    && !($item->itemmodule === 'quiz' && isset($unmarked[(int)$item->iteminstance]))) {
+                $marks[] = (float)$item->finalgrade / (float)$item->grademax * 100;
+            }
+        }
+        if ($total === 0) {
+            return 'The intake class has no graded assessments yet.';
+        }
+        if (count($marks) < $total) {
+            return ($total - count($marks)) . ' of ' . $total . ' assessments still need a grade.';
+        }
+        $average = round(array_sum($marks) / count($marks), 4);
+        return $average < self::SHORT_COURSE_PASS
+            ? 'The average is ' . floor($average * 100) / 100 . '%. Graduation needs at least ' . self::SHORT_COURSE_PASS . '%.'
+            : '';
     }
 
     public static function record(int $userid, int $actorid, string $reference): array {
