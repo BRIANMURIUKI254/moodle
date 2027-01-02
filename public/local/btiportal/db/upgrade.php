@@ -4269,5 +4269,20 @@ function xmldb_local_btiportal_upgrade($oldversion) {
         }
         upgrade_plugin_savepoint(true, 2026122409, 'local', 'btiportal');
     }
+    if ($oldversion < 2027010200) {
+        // Short-course payments can be recorded from the portal.
+        require_once($CFG->libdir . '/externallib.php');
+        external_update_descriptions('local_btiportal');
+        foreach (['bti_portal_api', 'btiportal_local'] as $shortname) {
+            $service = $DB->get_record('external_services', ['shortname' => $shortname], '*', IGNORE_MISSING);
+            foreach (['get_short_course_payments', 'record_short_course_payment', 'reverse_short_course_payment'] as $name) {
+                $link = ['externalserviceid' => (int)($service->id ?? 0), 'functionname' => 'local_btiportal_' . $name];
+                if ($service && !$DB->record_exists('external_services_functions', $link)) {
+                    $DB->insert_record('external_services_functions', (object)$link);
+                }
+            }
+        }
+        upgrade_plugin_savepoint(true, 2027010200, 'local', 'btiportal');
+    }
     return true;
 }

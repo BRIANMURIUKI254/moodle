@@ -58,7 +58,7 @@ class registration_fee_admin_helper {
         try {
             $eventid = (int)$DB->insert_record('local_btiportal_registration_fee_audit', $event);
             $app->registrationpaid = 1;
-            $app->registrationpaidat = $now;
+            $app->registrationpaidat = (int)($input['paidat'] ?? 0) ?: $now;
             $app->timemodified = $now;
             $DB->update_record('local_btiportal_admissions_application', $app);
             $tx->allow_commit();
@@ -67,6 +67,57 @@ class registration_fee_admin_helper {
             return self::error('Could not record registration payment.');
         }
         return ['ok' => true, 'reused' => false, 'eventid' => $eventid];
+    }
+
+    /**
+     * Record the registration fee of a student admitted by hand. They have no website
+     * application, so one is opened to hold the payment.
+     */
+    public static function mark_for_student(int $userid, int $programmeid, int $intakeid, string $method,
+            string $reference, string $note, int $paidat, string $key, int $actorid): array {
+        global $DB;
+        if ($userid <= 0 || $programmeid <= 0 || $paidat <= 0 || $paidat > time() + 300 || strlen($reference) > 255
+                || !in_array($method, ['cash', 'mpesa', 'bank_transfer', 'cheque', 'other'], true)) {
+            return self::error('Enter a valid method and date.');
+        }
+        $lock = \core\lock\lock_config::get_lock_factory('local_btiportal_registration_fee')->get_lock((string)$userid, 10);
+        if (!$lock) {
+            return self::error('Another payment is being processed. Please retry.');
+        }
+        try {
+            $app = admissions_application_helper::get_for_user($userid, $programmeid);
+            $retry = $DB->record_exists('local_btiportal_registration_fee_audit', ['idempotencykey' => $key, 'userid' => $userid]);
+            if ($app && (int)$app->registrationpaid === 1 && !$retry) {
+                return self::error('The registration fee is already paid.');
+            }
+            $due = programme_fees_helper::resolve_fee_amount($programmeid, admissions_payment_helper::FEE_REGISTRATION,
+                $app ? (int)($app->assignedcohortid ?: $app->requestedcohortid) : $intakeid);
+            if ((int)$due['amount'] <= 0) {
+                return self::error('No registration fee is set for this course.');
+            }
+            if (!$app) {
+                $opened = admissions_application_helper::upsert_for_user($userid, 'OFFICE-' . $userid . '-' . $programmeid,
+                    $programmeid, $intakeid);
+                if (empty($opened['ok'])) {
+                    return $opened;
+                }
+                $app = $opened['record'];
+            }
+            return self::mark(['applicationreference' => $app->applicationreference, 'amount' => (int)$due['amount'],
+                'currency' => $due['currency'], 'method' => $method, 'reference' => $reference, 'note' => $note,
+                'paidat' => $paidat, 'idempotencykey' => $key], $actorid);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /** The office payment behind a paid registration fee, or null when it was paid online or cancelled. */
+    public static function active_payment(string $applicationreference): ?\stdClass {
+        global $DB;
+        $events = $DB->get_records('local_btiportal_registration_fee_audit',
+            ['applicationreference' => $applicationreference], 'timecreated DESC, id DESC', '*', 0, 1);
+        $last = $events ? reset($events) : null;
+        return $last && $last->eventtype === 'paid' ? $last : null;
     }
 
     public static function reverse(string $applicationreference, string $key, string $reason, int $actorid): array {
