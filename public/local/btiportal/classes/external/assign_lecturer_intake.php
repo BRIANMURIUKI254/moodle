@@ -33,7 +33,10 @@ class assign_lecturer_intake extends external_api {
         if (!$intake) {
             return academic_api_response::for_external(academic_api_response::fail_field('programmecohortid', 'Admissions intake not found'));
         }
-        if ((int)($intake['moodlecohortid'] ?? 0) <= 0) {
+        $deliverymodel = programme_helper::delivery_model((int)$intake['programmeid']);
+        // The intake cohort enrols its members as students, so a short-course lecturer never joins it.
+        $shortcourse = $deliverymodel === 'short_course';
+        if (!$shortcourse && (int)($intake['moodlecohortid'] ?? 0) <= 0) {
             return academic_api_response::for_external(academic_api_response::fail_field(
                 'programmecohortid', 'This intake has no linked Moodle cohort. Link a cohort before assigning a lecturer.'
             ));
@@ -42,20 +45,19 @@ class assign_lecturer_intake extends external_api {
             return academic_api_response::for_external(academic_api_response::fail_field('userid', 'Lecturer account not found'));
         }
 
-        $cohortid = (int)$intake['moodlecohortid'];
+        $cohortid = (int)($intake['moodlecohortid'] ?? 0);
         $wasmember = $DB->record_exists('cohort_members', ['cohortid' => $cohortid, 'userid' => $userid]);
-        if (!$wasmember) {
+        if (!$shortcourse && !$wasmember) {
             require_once($CFG->dirroot . '/cohort/lib.php');
             cohort_add_member($cohortid, $userid);
         }
-        $ismember = $DB->record_exists('cohort_members', ['cohortid' => $cohortid, 'userid' => $userid]);
+        $ismember = $shortcourse || $DB->record_exists('cohort_members', ['cohortid' => $cohortid, 'userid' => $userid]);
         if (!$ismember) {
             return academic_api_response::for_external(academic_api_response::fail_field('programmecohortid', 'Moodle could not add the lecturer to this cohort'));
         }
 
         $courseid = 0;
-        $deliverymodel = programme_helper::delivery_model((int)$intake['programmeid']);
-        if ($deliverymodel === 'short_course') {
+        if ($shortcourse) {
             $run = short_course_run_helper::get_for_intake($programmecohortid);
             $courseid = (int)($run['courseid'] ?? 0);
             if ($courseid <= 1) {
@@ -63,12 +65,8 @@ class assign_lecturer_intake extends external_api {
                     'programmecohortid', 'The short-course intake has no provisioned Moodle course yet.'
                 ));
             }
-            $teaching = lecturer_teaching_helper::assign_moodle_course(
-                $userid,
-                $courseid,
-                'editingteacher',
-                $programmecohortid
-            );
+            $wasmember = lecturer_teaching_helper::user_teaches_short_course($userid, $courseid);
+            $teaching = lecturer_teaching_helper::assign_moodle_course($userid, $courseid, 'editingteacher');
             if (empty($teaching['ok'])) {
                 $errors = $teaching['errors'] ?? [['field' => 'courseid', 'message' => 'Could not assign lecturer to the short-course Moodle run']];
                 return academic_api_response::for_external(academic_api_response::fail($errors));
